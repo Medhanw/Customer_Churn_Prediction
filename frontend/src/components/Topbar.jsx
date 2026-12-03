@@ -1,89 +1,105 @@
-import React from "react";
-import { Database, Cpu, RefreshCw } from "lucide-react";
+import { useLocation, Link } from "react-router-dom";
+import { Menu, Database, RefreshCw, ChevronRight, Settings } from "lucide-react";
+import { useAuth } from "../context/AuthContext";
 
-const pageTitles = {
-  overview: {
-    title: "Executive Overview",
-    desc: "Key performance metrics and overall churn health across 7,043 accounts",
-  },
-  analytics: {
-    title: "Customer Analytics & Segmentation",
-    desc: "Behavioral cohorts, tenure distributions, and service adoption factors",
-  },
-  directory: {
-    title: "Customer Directory & Risk Records",
-    desc: "Filter, search, and inspect individual customer accounts and risk scores",
-  },
-  predict: {
-    title: "Predict Churn & Batch Scoring",
-    desc: "Real-time single customer inference and batch CSV machine learning scoring",
-  },
-  retention: {
-    title: "Retention Insights & Playbooks",
-    desc: "Actionable strategic interventions backed by verified empirical dataset findings",
-  },
-  reports: {
-    title: "Reports & Executive PDF Export",
-    desc: "Generate professional audit reports and download formatted dataset extracts",
-  },
-  settings: {
-    title: "System Settings & Model Architecture",
-    desc: "Gradient Boosting classifier specifications, hyperparams, and risk calibration",
-  },
+const routeMeta = {
+  "/app/overview": { title: "Overview", crumb: "Overview" },
+  "/app/analytics": { title: "Customer Analytics", crumb: "Customer Analytics" },
+  "/app/directory": { title: "Customer Directory", crumb: "Customer Directory" },
+  "/app/predict": { title: "Predict Churn", crumb: "Predict Churn" },
+  "/app/dataset-studio": { title: "Dataset Studio", crumb: "Dataset Studio" },
+  "/app/retention": { title: "Retention Insights", crumb: "Retention Insights" },
+  "/app/reports": { title: "Reports", crumb: "Reports" },
+  "/app/settings": { title: "Settings", crumb: "Settings" },
 };
 
-export default function Topbar({
-  activePage,
-  apiStatus,
-  totalRecords = 7043,
-  onRetryConnection,
-}) {
-  const current = pageTitles[activePage] || {
-    title: "Dashboard",
-    desc: "ChurnIQ Analytics Platform",
-  };
+export default function Topbar({ onOpenMobile }) {
+  const location = useLocation();
+  const { apiStatus, verifyApiHealth, datasets, activeDatasetId, activeDataset, selectActiveDataset } = useAuth();
 
-  const isOnline = apiStatus === "Healthy" || apiStatus === "Running";
+  const meta = routeMeta[location.pathname] || {
+    title: "Retainly Workspace",
+    crumb: "Workspace",
+  };
+  const isOnline = apiStatus === "Online";
 
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <h1 className="topbar-title">{current.title}</h1>
-        <div className="topbar-breadcrumbs">
-          <span>ChurnIQ</span>
-          <span>/</span>
-          <span className="active">{current.title}</span>
+        <button
+          type="button"
+          className="mobile-menu-btn"
+          onClick={onOpenMobile}
+          aria-label="Open navigation menu"
+        >
+          <Menu size={19} />
+        </button>
+
+        <div>
+          <h1 className="topbar-title">{meta.title}</h1>
+          <div className="topbar-breadcrumb">
+            <span>Retainly</span>
+            <ChevronRight size={12} />
+            <span style={{ color: "var(--royal)", fontWeight: 600 }}>{meta.crumb}</span>
+          </div>
         </div>
       </div>
 
       <div className="topbar-right">
-        {/* Dataset Record Badge */}
-        <div className="topbar-badge gold">
-          <Database size={13} />
-          <span>{totalRecords.toLocaleString()} Verified Records</span>
+        <div className="dataset-switcher" title="Select active workspace dataset">
+          <Database size={13} color="var(--royal)" />
+          <select
+            aria-label="Active dataset"
+            value={activeDatasetId ?? ""}
+            onChange={(e) => selectActiveDataset(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">No dataset selected (Home)</option>
+            {datasets.map((ds) => (
+              <option key={ds.id} value={ds.id}>
+                {ds.name} ({ds.row_count.toLocaleString()} rows)
+              </option>
+            ))}
+          </select>
         </div>
 
-        {/* Model Architecture Badge */}
-        <div className="topbar-badge">
-          <Cpu size={13} />
-          <span>Gradient Boosting (v1.6.1)</span>
-        </div>
+        <span className="badge badge-navy">
+          {activeDataset ? `${activeDataset.row_count.toLocaleString()} Records` : "No Dataset Active"}
+        </span>
 
-        {/* Live API Health Status */}
-        <div className="topbar-badge">
-          <span className={`pulse-dot ${isOnline ? "online" : "offline"}`} />
-          <span>API: {isOnline ? "Online" : "Offline"}</span>
-          {!isOnline && onRetryConnection && (
+        <div
+          className={`badge ${isOnline ? "badge-low" : "badge-high"}`}
+          style={{ gap: 6 }}
+        >
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: "50%",
+              background: isOnline ? "var(--success)" : "var(--danger)",
+              display: "inline-block",
+            }}
+          />
+          <span>API: {apiStatus}</span>
+          {!isOnline && (
             <button
               type="button"
-              className="btn-retry"
-              onClick={onRetryConnection}
-              title="Retry connection to backend at http://127.0.0.1:8000"
+              onClick={verifyApiHealth}
+              title="Retry API connection"
+              style={{ display: "inline-flex", alignItems: "center", color: "inherit" }}
             >
-              <RefreshCw size={10} /> Retry
+              <RefreshCw size={11} />
             </button>
           )}
         </div>
+
+        <Link
+          to="/app/settings"
+          className="btn-secondary"
+          style={{ padding: "6px 10px" }}
+          title="Account & Settings"
+        >
+          <Settings size={14} />
+        </Link>
       </div>
     </header>
   );

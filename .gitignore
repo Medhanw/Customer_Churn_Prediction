@@ -48,3 +48,8 @@ yarn-error.log*
 .env.local
 .DS_Store
 Thumbs.db
+
+# Local Runtime Storage & Secrets
+*.db
+backend/.dev_jwt_secret
+storage/

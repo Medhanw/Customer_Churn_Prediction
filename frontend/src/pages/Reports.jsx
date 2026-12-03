@@ -1,160 +1,282 @@
-import React, { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import {
-  FileSpreadsheet,
   FileText,
   Download,
-  CheckCircle,
-  Database,
-  BarChart3,
-  Calendar,
+  FileSpreadsheet,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
   Sparkles,
-  ExternalLink,
+  UploadCloud,
 } from "lucide-react";
 import {
-  getDownloadCustomersUrl,
-  getDownloadAnalyticsUrl,
-  getDownloadPdfUrl,
+  listReportHistory,
+  generateAndSaveReport,
+  downloadReportBlob,
 } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+
+function saveBlob(blobData, filename) {
+  const url = URL.createObjectURL(new Blob([blobData]));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function Reports() {
-  const [selectedContract, setSelectedContract] = useState("All");
-  const [pdfGenerating, setPdfGenerating] = useState(false);
+  const { activeDataset, activeDatasetId } = useAuth();
+  const [reportType, setReportType] = useState("pdf_analytics");
+  const [customTitle, setCustomTitle] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
-  const handleDownloadPdf = () => {
-    setPdfGenerating(true);
-    const link = document.createElement("a");
-    link.href = getDownloadPdfUrl();
-    link.download = "churniq_executive_retention_report.pdf";
-    link.click();
-    setTimeout(() => setPdfGenerating(false), 2000);
+  const fetchHistory = useCallback(async (dsId) => {
+    if (!dsId) {
+      setHistory([]);
+      return;
+    }
+    setLoadingHistory(true);
+    try {
+      const res = await listReportHistory({ dataset_id: dsId });
+      setHistory(res.data || []);
+    } catch (err) {
+      console.error("Failed loading report history:", err);
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (active) {
+        setMessage("");
+        setError("");
+        await fetchHistory(activeDatasetId);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeDatasetId, fetchHistory]);
+
+  // CHANGE 4: Reports must ONLY be available after a dataset is uploaded & processed
+  if (!activeDataset || (activeDataset.processing_status && activeDataset.processing_status !== "processed")) {
+    return (
+      <div className="page-content">
+        <div className="card" style={{ maxWidth: 660, margin: "32px auto", textAlign: "center", padding: "44px 28px" }}>
+          <div
+            style={{
+              width: 58,
+              height: 58,
+              borderRadius: 14,
+              background: "var(--bg-soft-blue)",
+              color: "var(--royal)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              marginBottom: 16,
+            }}
+          >
+            <FileText size={28} />
+          </div>
+          <h2 style={{ fontSize: 20, fontWeight: 800, color: "var(--navy)", marginBottom: 8 }}>
+            Reports Locked Until Dataset Analysis
+          </h2>
+          <p style={{ fontSize: 14, color: "var(--text-secondary)", maxWidth: 460, margin: "0 auto 24px" }}>
+            Your reports will appear here once you upload and analyse a dataset.
+          </p>
+          <Link to="/app/dataset-studio" className="btn-primary">
+            <UploadCloud size={16} /> Upload Dataset
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const handleGenerate = async (e) => {
+    e.preventDefault();
+    setGenerating(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const payload = {
+        dataset_id: activeDataset.id,
+        report_type: reportType,
+        title: customTitle.trim() || undefined,
+      };
+      const res = await generateAndSaveReport(payload);
+      const record = res.data;
+      setMessage(`Generated '${record.title}' for ${activeDataset.name}. Downloading file...`);
+      setCustomTitle("");
+      await fetchHistory(activeDataset.id);
+
+      const blobRes = await downloadReportBlob(record.id);
+      const ext = record.report_type.startsWith("pdf") ? "pdf" : "csv";
+      saveBlob(blobRes.data, `retainly_report_${record.id}.${ext}`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Failed to generate report.");
+    } finally {
+      setGenerating(false);
+    }
   };
+
+  const handleDownloadExisting = async (record) => {
+    try {
+      const blobRes = await downloadReportBlob(record.id);
+      const ext = record.report_type.startsWith("pdf") ? "pdf" : "csv";
+      saveBlob(blobRes.data, `retainly_report_${record.id}.${ext}`);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Failed to download saved report.");
+    }
+  };
+
+  const evalAvailable = Boolean(activeDataset.evaluation?.available);
 
   return (
     <div className="page-content">
-      {/* Header Info */}
-      <div className="card" style={{ marginBottom: 24, background: "linear-gradient(135deg, #131620, #191E2C)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="card" style={{ marginBottom: 22 }}>
+        <div className="card-header">
           <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)" }}>
-              Data Export & Executive Reporting Center
+            <div className="card-title">
+              <Sparkles size={18} color="var(--royal)" /> Generate Report — {activeDataset.name}
             </div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 6, maxWidth: 750 }}>
-              Export sanitized dataset extracts, batch model outputs, and generate publication-ready executive PDF retention audits for stakeholders and leadership reviews.
+            <div className="card-subtitle">
+              Reports reflect only <strong>{activeDataset.name}</strong> ({activeDataset.row_count.toLocaleString()} records).{" "}
+              {evalAvailable
+                ? "Valid ML model evaluation metrics will be included in the PDF."
+                : "Model evaluation section is omitted because model evaluation is unavailable for this dataset."}
             </div>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--gold-primary)", fontSize: 12, fontWeight: 600 }}>
-            <Calendar size={15} /> Real-Time Sync
-          </div>
-        </div>
-      </div>
-
-      {/* Grid of Report Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, marginBottom: 30 }}>
-        {/* 1. Executive PDF Report */}
-        <div className="card" style={{ border: "1px solid var(--gold-primary)", background: "linear-gradient(145deg, var(--bg-card), #181C26)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
-            <div style={{ width: 42, height: 42, borderRadius: 10, background: "var(--gold-subtle)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--gold-primary)" }}>
-              <FileText size={22} />
-            </div>
-            <span className="badge badge-medium">PDF Audit</span>
-          </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 8 }}>
-            Executive Retention Audit (PDF)
-          </div>
-          <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: 20 }}>
-            Formal enterprise document compiled dynamically via ReportLab. Includes ChurnIQ branding, executive summary, KPI tables, model evaluation performance, and prioritized retention playbooks.
-          </p>
-          <button
-            className="btn-primary"
-            onClick={handleDownloadPdf}
-            disabled={pdfGenerating}
-            style={{ width: "100%", justifyContent: "center" }}
-          >
-            <Download size={16} />
-            {pdfGenerating ? "Generating Executive PDF..." : "Generate & Download PDF Audit"}
-          </button>
+          <span className={`badge ${evalAvailable ? "badge-low" : "badge-blue"}`}>
+            {evalAvailable ? "Includes ML Evaluation" : "Analytics & Insights Only"}
+          </span>
         </div>
 
-        {/* 2. Customer Database CSV */}
-        <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
-            <div style={{ width: 42, height: 42, borderRadius: 10, background: "var(--bg-elevated)", display: "flex", alignItems: "center", justifyContent: "center", color: "#38BDF8" }}>
-              <Database size={22} />
-            </div>
-            <span className="badge badge-retained">7,043 Records</span>
+        {error && (
+          <div className="alert alert-error">
+            <AlertCircle size={16} /> <span>{error}</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 8 }}>
-            Customer Intelligence Extract (CSV)
+        )}
+        {message && (
+          <div className="alert alert-success">
+            <CheckCircle2 size={16} /> <span>{message}</span>
           </div>
-          <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: 14 }}>
-            Full dataset export featuring all raw features, model-predicted churn probabilities, calibrated risk segments, and tailored retention suggestions.
-          </p>
+        )}
 
-          <div style={{ marginBottom: 16 }}>
-            <label className="filter-label" style={{ display: "block", marginBottom: 6 }}>Filter by Contract:</label>
+        <form onSubmit={handleGenerate} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 16, alignItems: "end" }}>
+          <div>
+            <label className="form-label">Active Dataset</label>
+            <input type="text" className="form-input" value={activeDataset.name} disabled style={{ background: "var(--bg-page)", fontWeight: 600 }} />
+          </div>
+
+          <div>
+            <label className="form-label">Report Format</label>
             <select
-              className="filter-select"
-              value={selectedContract}
-              onChange={(e) => setSelectedContract(e.target.value)}
-              style={{ width: "100%" }}
+              className="form-select"
+              value={reportType}
+              onChange={(e) => setReportType(e.target.value)}
             >
-              <option value="All">All Customer Accounts (7,043)</option>
-              <option value="Month-to-month">Month-to-month (3,875)</option>
-              <option value="One year">One year (1,473)</option>
-              <option value="Two year">Two year (1,695)</option>
+              <option value="pdf_analytics">PDF Executive Intelligence Report</option>
+              <option value="csv_summary">CSV Analytics &amp; KPI Summary</option>
+              <option value="csv_segments">CSV Segment Breakdown</option>
+              <option value="csv_churn">CSV Full Dataset Export</option>
             </select>
           </div>
 
-          <a
-            href={getDownloadCustomersUrl(selectedContract !== "All" ? { contract: selectedContract } : {})}
-            className="btn-secondary"
-            style={{ width: "100%", justifyContent: "center", textDecoration: "none" }}
-            download
-          >
-            <Download size={15} /> Download Customer Data (CSV)
-          </a>
-        </div>
+          <div>
+            <label className="form-label">Report Title (Optional)</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder={`e.g., ${activeDataset.name} Executive Audit`}
+              value={customTitle}
+              onChange={(e) => setCustomTitle(e.target.value)}
+            />
+          </div>
 
-        {/* 3. Analytics Summary CSV */}
-        <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
-            <div style={{ width: 42, height: 42, borderRadius: 10, background: "var(--bg-elevated)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--risk-low)" }}>
-              <BarChart3 size={22} />
-            </div>
-            <span className="badge badge-low">BI Summary</span>
+          <div>
+            <button type="submit" className="btn-primary" disabled={generating} style={{ width: "100%" }}>
+              <FileText size={16} />
+              {generating ? "Generating..." : "Generate & Download"}
+            </button>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)", marginBottom: 8 }}>
-            Analytics & Cohort Summary (CSV)
-          </div>
-          <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: 20 }}>
-            Structured summary data table ready for Microsoft Excel, Tableau, or Power BI. Includes high-level KPIs, contract churn crosstabs, and risk distribution metrics.
-          </p>
-          <a
-            href={getDownloadAnalyticsUrl()}
-            className="btn-secondary"
-            style={{ width: "100%", justifyContent: "center", textDecoration: "none", marginTop: "auto" }}
-            download
-          >
-            <Download size={15} /> Download Analytics Summary (CSV)
-          </a>
-        </div>
+        </form>
       </div>
 
-      {/* Report Features Overview */}
+      {/* Report History Scoped Strictly to Selected Dataset */}
       <div className="card">
-        <div className="card-title" style={{ marginBottom: 14 }}>
-          Executive Report Data Dictionary & Governance
+        <div className="card-header">
+          <div>
+            <div className="card-title">
+              <Clock size={17} color="var(--royal)" /> Report History for {activeDataset.name} ({history.length})
+            </div>
+            <div className="card-subtitle">
+              Reports are isolated per dataset and authenticated user
+            </div>
+          </div>
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-            <strong style={{ color: "var(--text-primary)" }}>Privacy & PII Protection:</strong> The platform replaces individual customer names and addresses with unique anonymous IDs (e.g., 7590-VHVEG), preserving GDPR and enterprise privacy requirements.
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-            <strong style={{ color: "var(--text-primary)" }}>Reproducibility:</strong> All metrics, percentages, and risk scores are derived strictly from the verified dataset and model pipeline—no synthetic or randomized numbers.
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-            <strong style={{ color: "var(--text-primary)" }}>Model Alignment:</strong> The PDF audit documents the exact Gradient Boosting hyperparameter configuration, training metadata, and verified test ROC-AUC score (0.8454).
-          </div>
+
+        <div className="table-wrapper">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Dataset</th>
+                <th>Type</th>
+                <th>Generated At</th>
+                <th style={{ textAlign: "right" }}>Download</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loadingHistory ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: "center", padding: 30, color: "var(--text-muted)" }}>
+                    Loading report history...
+                  </td>
+                </tr>
+              ) : history.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ textAlign: "center", padding: 30, color: "var(--text-muted)" }}>
+                    No reports generated for this dataset yet. Click &quot;Generate &amp; Download&quot; above.
+                  </td>
+                </tr>
+              ) : (
+                history.map((rec) => (
+                  <tr key={rec.id}>
+                    <td style={{ fontWeight: 700, color: "var(--navy)" }}>{rec.title}</td>
+                    <td>{rec.dataset_name}</td>
+                    <td>
+                      <span className={`badge ${rec.report_type.startsWith("pdf") ? "badge-gold" : "badge-blue"}`}>
+                        {rec.report_type.startsWith("pdf") ? <FileText size={11} /> : <FileSpreadsheet size={11} />}
+                        {rec.report_type.toUpperCase()}
+                      </span>
+                    </td>
+                    <td style={{ color: "var(--text-secondary)" }}>
+                      {new Date(rec.created_at).toLocaleString()}
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ padding: "5px 11px", fontSize: 12 }}
+                        onClick={() => handleDownloadExisting(rec)}
+                      >
+                        <Download size={13} /> Download
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

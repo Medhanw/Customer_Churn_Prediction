@@ -1,16 +1,5 @@
-import React, { useState, useEffect } from "react";
-import {
-  Users,
-  Shield,
-  Headphones,
-  FileText,
-  Heart,
-  Smartphone,
-  Tv,
-  CheckCircle2,
-  XCircle,
-  TrendingUp,
-} from "lucide-react";
+import { useState, useEffect } from "react";
+import { Info } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -20,22 +9,24 @@ import {
   CartesianGrid,
   Tooltip,
   Legend,
-  Cell,
 } from "recharts";
-import { getCustomerSegments, getChurnByContract, getChurnByInternetService } from "../api/client";
+import { getDatasetAnalytics } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import NoDatasetState from "../components/NoDatasetState";
+import ModelPerformancePanel from "../components/ModelPerformancePanel";
 
 const CustomTooltip = ({ active, payload, label }) => {
   if (active && payload && payload.length) {
     return (
       <div className="custom-tooltip">
         {label && <div className="custom-tooltip-title">{label}</div>}
-        {payload.map((entry, index) => (
-          <div key={`item-${index}`} className="custom-tooltip-row">
+        {payload.map((entry, idx) => (
+          <div key={idx} className="custom-tooltip-row">
             <span>{entry.name}:</span>
-            <span className="val">
+            <strong>
               {typeof entry.value === "number" ? entry.value.toLocaleString() : entry.value}
               {entry.unit || ""}
-            </span>
+            </strong>
           </div>
         ))}
       </div>
@@ -45,223 +36,137 @@ const CustomTooltip = ({ active, payload, label }) => {
 };
 
 export default function Analytics() {
-  const [segments, setSegments] = useState(null);
-  const [contractData, setContractData] = useState([]);
-  const [internetData, setInternetData] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { activeDatasetId } = useAuth();
+  const [dynamicData, setDynamicData] = useState(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    async function loadAnalytics() {
-      try {
-        setLoading(true);
-        const [segRes, contractRes, internetRes] = await Promise.all([
-          getCustomerSegments(),
-          getChurnByContract(),
-          getChurnByInternetService(),
-        ]);
-        setSegments(segRes.data);
-        setContractData(contractRes.data);
-        setInternetData(internetRes.data);
-      } catch (err) {
-        console.error("Failed to load customer segments:", err);
-      } finally {
-        setLoading(false);
-      }
+    if (!activeDatasetId) {
+      return;
     }
-    loadAnalytics();
-  }, []);
+    let active = true;
+    (async () => {
+      setLoading(true);
+      try {
+        const res = await getDatasetAnalytics(activeDatasetId);
+        if (active) setDynamicData(res.data);
+      } catch (err) {
+        console.error("Failed loading analytics:", err);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeDatasetId]);
+
+  if (!activeDatasetId) {
+    return (
+      <NoDatasetState
+        title="No Dataset Selected for Analytics"
+        message="Upload or select a customer dataset to explore segment distributions, numerical comparisons, and model evaluation."
+      />
+    );
+  }
+
+  if (loading || !dynamicData) {
+    return (
+      <div className="page-content">
+        <div className="card" style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>
+          Loading analytics for selected dataset...
+        </div>
+      </div>
+    );
+  }
+
+  const hasTarget = dynamicData.kpis?.has_churn_target;
 
   return (
     <div className="page-content">
-      {/* Intro Header */}
-      <div className="card" style={{ marginBottom: 24, background: "linear-gradient(135deg, #131620, #1A1E2C)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)" }}>
-              Cohort & Demographic Behavioral Insights
-            </div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 6, maxWidth: 750 }}>
-              Investigate which customer demographics, product bundles, and add-on services have the highest correlation with attrition, enabling targeted cross-sell and retention campaigns.
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 12 }}>
-            <div style={{ textAlign: "right" }}>
-              <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Benchmark Churn</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: "var(--gold-primary)" }}>26.54%</div>
-            </div>
-          </div>
-        </div>
+      <div className="alert alert-info" style={{ marginBottom: 20 }}>
+        <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+        <span>
+          Showing customer analytics for <strong>{dynamicData.dataset.name}</strong> ({dynamicData.kpis.total_customers.toLocaleString()} records). Observed segment differences reflect statistical correlations, not proven causation.
+        </span>
       </div>
 
-      {/* Row 1: Key Addon Services Comparison */}
+      {/* Categorical Segment Charts */}
       <div className="charts-grid-2">
-        {/* Tech Support Adoption */}
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Headphones size={18} color="var(--gold-primary)" /> Tech Support Impact on Churn
+        {(dynamicData.categorical_analyses || []).map((cat) => (
+          <div key={cat.column} className="card">
+            <div className="card-header">
+              <div>
+                <div className="card-title">Segment: {cat.column}</div>
+                <div className="card-subtitle">
+                  {hasTarget ? "Observed churn rate (%) by category" : "Category count distribution"}
+                </div>
               </div>
-              <div className="card-subtitle">Customers without technical support experience a 41.6% churn rate</div>
+            </div>
+            <div className="chart-container">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={cat.categories}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF2" vertical={false} />
+                  <XAxis dataKey="category" stroke="#6B7280" fontSize={11} />
+                  <YAxis stroke="#6B7280" fontSize={11} unit={hasTarget ? "%" : ""} />
+                  <Tooltip content={<CustomTooltip />} />
+                  <Legend />
+                  {hasTarget ? (
+                    <Bar dataKey="churn_rate" name="Churn Rate %" fill="#3478F6" unit="%" radius={[4, 4, 0, 0]} />
+                  ) : (
+                    <Bar dataKey="total" name="Record Count" fill="#123B68" radius={[4, 4, 0, 0]} />
+                  )}
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           </div>
-          <div className="chart-container">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={segments?.tech_support || []} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                <XAxis dataKey="TechSupport" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} unit="%" />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="churn_rate" name="Churn Rate %" unit="%" radius={[4, 4, 0, 0]}>
-                  {(segments?.tech_support || []).map((entry, index) => (
-                    <Cell
-                      key={`cell-${index}`}
-                      fill={entry.TechSupport === "No" ? "var(--risk-high)" : entry.TechSupport === "Yes" ? "var(--risk-low)" : "var(--text-secondary)"}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        ))}
+      </div>
 
-        {/* Online Security Adoption */}
-        <div className="card">
+      {/* Numerical Feature Summaries */}
+      {dynamicData.numerical_analyses?.length > 0 && (
+        <div className="card" style={{ marginBottom: 22 }}>
           <div className="card-header">
             <div>
-              <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <Shield size={18} color="var(--gold-primary)" /> Online Security Impact on Churn
+              <div className="card-title">Numerical Feature Summary</div>
+              <div className="card-subtitle">
+                {hasTarget ? "Mean & median statistics including retained vs. churned comparison" : "Descriptive statistics across numerical columns"}
               </div>
-              <div className="card-subtitle">Active security subscribers retain at over 85% stability</div>
             </div>
           </div>
-          <div className="chart-container">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={segments?.online_security || []} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                <XAxis dataKey="OnlineSecurity" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} unit="%" />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="churn_rate" name="Churn Rate %" unit="%" radius={[4, 4, 0, 0]}>
-                  {(segments?.online_security || []).map((entry, index) => (
-                    <Cell
-                      key={`cell-${index}`}
-                      fill={entry.OnlineSecurity === "No" ? "var(--risk-high)" : entry.OnlineSecurity === "Yes" ? "var(--risk-low)" : "var(--text-secondary)"}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="table-wrapper">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Feature</th>
+                  <th>Mean</th>
+                  <th>Median</th>
+                  <th>Min</th>
+                  <th>Max</th>
+                  {hasTarget && <th>Churned Mean</th>}
+                  {hasTarget && <th>Retained Mean</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {dynamicData.numerical_analyses.map((num) => (
+                  <tr key={num.column}>
+                    <td style={{ fontWeight: 700, color: "var(--navy)" }}>{num.column}</td>
+                    <td>{num.stats.mean}</td>
+                    <td>{num.stats.median}</td>
+                    <td>{num.stats.min}</td>
+                    <td>{num.stats.max}</td>
+                    {hasTarget && <td style={{ color: "var(--danger)", fontWeight: 700 }}>{num.comparison?.churned_mean ?? "N/A"}</td>}
+                    {hasTarget && <td style={{ color: "var(--success)", fontWeight: 700 }}>{num.comparison?.retained_mean ?? "N/A"}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Row 2: Demographics Breakdown */}
-      <div className="charts-grid-3">
-        {/* Senior Citizen Segment */}
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Senior Citizens</div>
-              <div className="card-subtitle">Senior vs Non-Senior churn</div>
-            </div>
-          </div>
-          <div className="chart-container">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={(segments?.senior_citizen || []).map((d) => ({
-                  ...d,
-                  label: d.SeniorCitizen === 1 ? "Senior (1)" : "Non-Senior (0)",
-                }))}
-                margin={{ top: 10, right: 20, left: 0, bottom: 20 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} unit="%" />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="churn_rate" name="Churn Rate %" fill="#FFC928" unit="%" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Partner Status */}
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Partner Status</div>
-              <div className="card-subtitle">Has Partner vs Single</div>
-            </div>
-          </div>
-          <div className="chart-container">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={segments?.partner || []} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                <XAxis dataKey="Partner" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} unit="%" />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="churn_rate" name="Churn Rate %" fill="#FFFFFF" unit="%" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* Paperless Billing Segment */}
-        <div className="card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Paperless Billing</div>
-              <div className="card-subtitle">Electronic vs standard mail bill</div>
-            </div>
-          </div>
-          <div className="chart-container">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={segments?.paperless_billing || []} margin={{ top: 10, right: 20, left: 0, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                <XAxis dataKey="PaperlessBilling" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} unit="%" />
-                <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="churn_rate" name="Churn Rate %" fill="#FFC928" unit="%" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      </div>
-
-      {/* Feature Correlation Takeaways */}
-      <div className="card" style={{ marginTop: 24 }}>
-        <div className="card-title" style={{ marginBottom: 14 }}>
-          Data-Driven Key Takeaways for Customer Retention
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16 }}>
-          <div style={{ background: "var(--bg-elevated)", padding: 16, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
-            <div style={{ color: "var(--gold-primary)", fontWeight: 700, fontSize: 13, marginBottom: 6 }}>
-              Multi-Service Stickiness
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Customers with 3 or more add-on services (Online Backup, Security, Tech Support) show a churn rate under 14%, compared to 40%+ for single-service customers.
-            </div>
-          </div>
-
-          <div style={{ background: "var(--bg-elevated)", padding: 16, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
-            <div style={{ color: "var(--gold-primary)", fontWeight: 700, fontSize: 13, marginBottom: 6 }}>
-              Contract Duration Moat
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Two-year contracts exhibit an ultra-low 2.8% churn rate. Transitioning month-to-month customers to annual agreements is the single highest leverage retention tactic.
-            </div>
-          </div>
-
-          <div style={{ background: "var(--bg-elevated)", padding: 16, borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
-            <div style={{ color: "var(--gold-primary)", fontWeight: 700, fontSize: 13, marginBottom: 6 }}>
-              Senior Citizen Engagement
-            </div>
-            <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Senior citizen accounts churn at 41.7%, compared to 23.6% for non-seniors. Simplified billing, telephone customer service, and assisted tech support reduce attrition.
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Dynamic Model Performance */}
+      <ModelPerformancePanel evaluation={dynamicData.model_evaluation} />
     </div>
   );
 }

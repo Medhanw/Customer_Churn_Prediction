@@ -1,97 +1,97 @@
-import React, { useState, useEffect } from "react";
+import { useState } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
+
+import Landing from "./pages/Landing";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+
 import Overview from "./pages/Overview";
 import Analytics from "./pages/Analytics";
 import Directory from "./pages/Directory";
 import Predict from "./pages/Predict";
+import DatasetStudio from "./pages/DatasetStudio";
 import Retention from "./pages/Retention";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
-import { checkHealth } from "./api/client";
+
 import "./App.css";
 
-export default function App() {
-  const [activePage, setActivePage] = useState("overview");
-  const [apiStatus, setApiStatus] = useState("Checking...");
-  const [totalRecords, setTotalRecords] = useState(7043);
+function ProtectedRoute({ children }) {
+  const { user, authLoading } = useAuth();
+  const location = useLocation();
 
-  const verifyHealth = async () => {
-    try {
-      const res = await checkHealth();
-      setApiStatus(res.data.status || "Healthy");
-      if (res.data.total_records) {
-        setTotalRecords(res.data.total_records);
-      }
-    } catch (err) {
-      setApiStatus("Offline");
-    }
-  };
+  if (authLoading) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-page)", color: "var(--navy)", fontWeight: 600 }}>
+        Loading Retainly workspace...
+      </div>
+    );
+  }
 
-  useEffect(() => {
-    verifyHealth();
+  if (!user) {
+    return <Navigate to="/login" state={{ from: location }} replace />;
+  }
 
-    // Recheck health periodically
-    const interval = setInterval(verifyHealth, 15000);
-    return () => clearInterval(interval);
-  }, []);
+  return children;
+}
 
-  const renderActivePage = () => {
-    switch (activePage) {
-      case "overview":
-        return <Overview apiStatus={apiStatus} onRetryConnection={verifyHealth} />;
-      case "analytics":
-        return <Analytics />;
-      case "directory":
-        return <Directory />;
-      case "predict":
-        return <Predict />;
-      case "retention":
-        return <Retention />;
-      case "reports":
-        return <Reports />;
-      case "settings":
-        return <Settings />;
-      default:
-        return <Overview apiStatus={apiStatus} onRetryConnection={verifyHealth} />;
-    }
-  };
+function WorkspaceLayout() {
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="app-container">
-      {/* Persistent Left Sidebar */}
-      <Sidebar activePage={activePage} setActivePage={setActivePage} />
-
-      {/* Main Content Layout */}
-      <div className="main-wrapper">
-        <Topbar
-          activePage={activePage}
-          apiStatus={apiStatus}
-          totalRecords={totalRecords}
-          onRetryConnection={verifyHealth}
-        />
-
-        <main>{renderActivePage()}</main>
-
-        <footer
-          style={{
-            borderTop: "1px solid var(--border-subtle)",
-            padding: "20px 32px",
-            fontSize: 12,
-            color: "var(--text-muted)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <div>
-            <strong>ChurnIQ Platform v2.1</strong> &bull; Intelligent Customer Churn Prediction & Retention Analytics
-          </div>
-          <div>
-            Engineered with Gradient Boosting (scikit-learn 1.6.1), FastAPI & React
-          </div>
+    <div className="workspace-shell">
+      <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+      <div className="main-area">
+        <Topbar onOpenMobile={() => setMobileOpen(true)} />
+        <main style={{ flex: 1 }}>
+          <Routes>
+            <Route path="overview" element={<Overview />} />
+            <Route path="analytics" element={<Analytics />} />
+            <Route path="directory" element={<Directory />} />
+            <Route path="predict" element={<Predict />} />
+            <Route path="dataset-studio" element={<DatasetStudio />} />
+            <Route path="retention" element={<Retention />} />
+            <Route path="reports" element={<Reports />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="*" element={<Navigate to="overview" replace />} />
+          </Routes>
+        </main>
+        <footer style={{ borderTop: "1px solid var(--border-light)", background: "var(--bg-surface)", padding: "14px 28px", fontSize: 12, color: "var(--text-muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <span><strong>Retainly</strong> — Customer Data Intelligence Platform</span>
+          <span>Turn Customer Data Into Intelligence.</span>
         </footer>
       </div>
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
+
+          <Route
+            path="/app/*"
+            element={
+              <ProtectedRoute>
+                <WorkspaceLayout />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

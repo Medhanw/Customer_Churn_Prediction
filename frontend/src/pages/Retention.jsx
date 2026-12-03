@@ -1,176 +1,144 @@
-import React, { useState, useEffect } from "react";
-import {
-  Lightbulb,
-  ShieldAlert,
-  AlertTriangle,
-  TrendingUp,
-  DollarSign,
-  Users,
-  ArrowRight,
-  CheckCircle,
-  Clock,
-  Sparkles,
-} from "lucide-react";
+import { useState, useEffect } from "react";
+import { Lightbulb, ShieldAlert, AlertTriangle, Info, CheckCircle2 } from "lucide-react";
 import { getRetentionInsights } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import NoDatasetState from "../components/NoDatasetState";
 
 export default function Retention() {
-  const [insights, setInsights] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { activeDatasetId } = useAuth();
+  const [payload, setPayload] = useState({ dataset_name: "", insights: [] });
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    async function loadInsights() {
+    if (!activeDatasetId) return;
+    let active = true;
+    (async () => {
+      setLoading(true);
       try {
-        setLoading(true);
-        const res = await getRetentionInsights();
-        setInsights(res.data);
+        const res = await getRetentionInsights({ dataset_id: activeDatasetId });
+        if (active) setPayload(res.data);
       } catch (err) {
-        console.error("Failed to load retention insights:", err);
+        console.error("Failed loading retention insights:", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
-    }
-    loadInsights();
-  }, []);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeDatasetId]);
+
+  if (!activeDatasetId) {
+    return (
+      <NoDatasetState
+        title="No Dataset Selected for Retention Insights"
+        message="Upload or select a customer dataset to generate data-driven segment findings and retention suggestions."
+      />
+    );
+  }
 
   const getSeverityBadge = (sev) => {
     switch (sev) {
       case "Critical":
-        return <span className="badge badge-high" style={{ fontWeight: 700 }}><ShieldAlert size={12} /> Critical Priority</span>;
+        return <span className="badge badge-high"><ShieldAlert size={12} /> Critical</span>;
       case "High":
-        return <span className="badge badge-medium" style={{ fontWeight: 700 }}><AlertTriangle size={12} /> High Priority</span>;
+        return <span className="badge badge-medium"><AlertTriangle size={12} /> High</span>;
       case "Medium":
-        return <span className="badge" style={{ background: "rgba(56, 189, 248, 0.15)", color: "#38BDF8", border: "1px solid rgba(56, 189, 248, 0.3)" }}>Medium Priority</span>;
+        return <span className="badge badge-blue">Medium</span>;
+      case "Low":
+        return <span className="badge badge-low"><CheckCircle2 size={12} /> Protective</span>;
       default:
-        return <span className="badge badge-low">Standard Priority</span>;
+        return <span className="badge badge-navy">{sev}</span>;
     }
   };
 
   return (
     <div className="page-content">
-      {/* Strategic Header */}
-      <div className="card" style={{ marginBottom: 24, background: "linear-gradient(135deg, #131620, #1C2232)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+      <div className="card" style={{ marginBottom: 20, background: "var(--bg-soft-blue)", borderColor: "#C8DEFF" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
           <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)" }}>
-              Data-Driven Retention Opportunities & Actionable Playbooks
+            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--navy)", display: "flex", alignItems: "center", gap: 8 }}>
+              <Lightbulb size={19} color="var(--royal)" /> Retention Insights — {payload.dataset_name}
             </div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 6, maxWidth: 800 }}>
-              Calculated dynamically from the 7,043 customer accounts in the dataset. Each insight pinpoints a vulnerable cohort, quantifies revenue at risk, and outlines concrete customer success interventions.
-            </div>
+            <p style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 4, maxWidth: 820 }}>
+              Empirical segment findings calculated dynamically from the active dataset. Observed patterns indicate historical statistical associations, not guaranteed future outcomes.
+            </p>
           </div>
-          <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>Opportunities Identified</div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: "var(--gold-primary)" }}>{insights.length} Segments</div>
-          </div>
+          <span className="badge badge-gold" style={{ fontSize: 12.5 }}>
+            {payload.insights?.length || 0} Findings
+          </span>
         </div>
       </div>
 
-      {/* Insight Cards Grid */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(460px, 1fr))", gap: 20, marginBottom: 30 }}>
-        {insights.map((item) => (
-          <div key={item.id} className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
-                <div>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: "var(--text-primary)" }}>
-                    {item.title}
-                  </div>
-                  <div style={{ fontSize: 12, color: "var(--gold-primary)", marginTop: 2, fontWeight: 600 }}>
-                    Target: {item.segment}
-                  </div>
-                </div>
-                {getSeverityBadge(item.severity)}
-              </div>
-
-              {/* Stats Bar */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, background: "var(--bg-elevated)", padding: 12, borderRadius: 8, margin: "14px 0" }}>
-                <div>
-                  <div style={{ fontSize: 10.5, color: "var(--text-muted)", textTransform: "uppercase" }}>Churn Rate</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--risk-high)", marginTop: 2 }}>
-                    {item.churn_rate}%
-                  </div>
-                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>vs 26.5% base</div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: 10.5, color: "var(--text-muted)", textTransform: "uppercase" }}>Cohort Size</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)", marginTop: 2 }}>
-                    {item.affected_customers.toLocaleString()}
-                  </div>
-                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{item.percentage_of_base}% of total base</div>
-                </div>
-
-                <div>
-                  <div style={{ fontSize: 10.5, color: "var(--text-muted)", textTransform: "uppercase" }}>Est. MRR Saved</div>
-                  <div style={{ fontSize: 18, fontWeight: 800, color: "var(--gold-primary)", marginTop: 2 }}>
-                    ${item.potential_mrr_saved.toLocaleString()}
-                  </div>
-                  <div style={{ fontSize: 10, color: "var(--text-muted)" }}>monthly recovery</div>
-                </div>
-              </div>
-
-              {/* Finding Description */}
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.5, marginBottom: 14 }}>
-                <strong>Finding:</strong> {item.finding}
-              </div>
-            </div>
-
-            {/* Strategic Intervention Action */}
-            <div style={{ background: "rgba(255, 201, 40, 0.08)", border: "1px solid rgba(255, 201, 40, 0.25)", padding: 12, borderRadius: 8 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: "var(--gold-primary)", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 4 }}>
-                Recommended Strategic Action
-              </div>
-              <div style={{ fontSize: 12.5, color: "var(--text-primary)", lineHeight: 1.4 }}>
-                {item.action}
-              </div>
-            </div>
-          </div>
-        ))}
+      <div className="alert alert-info" style={{ marginBottom: 20 }}>
+        <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+        <span>
+          <strong>Analytical Distinction:</strong> Historical churn rates below reflect observed attrition in the selected dataset; suggested actions are strategic recommendations rather than guaranteed outcomes.
+        </span>
       </div>
 
-      {/* Strategic Retention Playbooks Guide */}
-      <div className="card">
-        <div className="card-title" style={{ marginBottom: 16 }}>
-          Retention Playbook Implementation Matrix
+      {loading ? (
+        <div className="card" style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>
+          Calculating empirical retention insights...
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
-          <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--gold-primary)", marginBottom: 8 }}>
-              1. Month-to-Month Contract Conversion
-            </div>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Trigger automated email and SMS prompts at month 3 and month 6 offering a 10% discount on a 1-year agreement, cutting churn vulnerability from 42.7% to 11.3%.
-            </p>
-          </div>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: 18 }}>
+          {(payload.insights || []).map((item) => (
+            <div key={item.id} className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 12 }}>
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                  <div>
+                    <div style={{ fontSize: 15.5, fontWeight: 700, color: "var(--navy)" }}>{item.title}</div>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: "var(--royal)", marginTop: 2 }}>
+                      Segment: {item.segment}
+                    </div>
+                  </div>
+                  {getSeverityBadge(item.severity)}
+                </div>
 
-          <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--gold-primary)", marginBottom: 8 }}>
-              2. Autopay Migration Campaign
-            </div>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Provide a one-time \$15 bill credit when electronic check users switch to credit card or automatic bank transfer, resolving payment friction and involuntary churn.
-            </p>
-          </div>
+                {item.churn_rate !== null && item.churn_rate !== undefined && (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10, background: "var(--bg-page)", padding: 12, borderRadius: 8, marginTop: 12, border: "1px solid var(--border-light)" }}>
+                    <div>
+                      <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Observed Churn</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: item.severity === "Low" ? "var(--success)" : "var(--danger)" }}>
+                        {item.churn_rate}%
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Affected</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: "var(--navy)" }}>
+                        {Number(item.affected_customers || 0).toLocaleString()}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 10.5, fontWeight: 700, color: "var(--text-muted)", textTransform: "uppercase" }}>Base Share</div>
+                      <div style={{ fontSize: 17, fontWeight: 800, color: "var(--navy)" }}>
+                        {item.percentage_of_base != null ? `${item.percentage_of_base}%` : "—"}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-          <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--gold-primary)", marginBottom: 8 }}>
-              3. Day 30-60-90 Onboarding Journey
-            </div>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Assign dedicated digital onboarding checklists during the first 90 days. First-year tenure accounts represent the majority of all churn volume.
-            </p>
-          </div>
+                <p style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 12 }}>
+                  <strong>Observed Pattern:</strong> {item.finding}
+                </p>
+                {item.interpretation && (
+                  <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 6 }}>
+                    <strong>Note:</strong> {item.interpretation}
+                  </p>
+                )}
+              </div>
 
-          <div style={{ background: "var(--bg-elevated)", border: "1px solid var(--border-subtle)", borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "var(--gold-primary)", marginBottom: 8 }}>
-              4. Fiber Optic Care Bundle
+              <div style={{ background: "var(--bg-soft-blue)", border: "1px solid #C8DEFF", borderRadius: 8, padding: 12 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: "var(--navy)", textTransform: "uppercase", marginBottom: 4 }}>
+                  Suggested Business Action
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--text-primary)" }}>{item.action}</div>
+              </div>
             </div>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-              Pair free 6-month Tech Support and Online Security trials for high-value Fiber Optic subscribers to protect their higher average \$80+ monthly contribution.
-            </p>
-          </div>
+          ))}
         </div>
-      </div>
+      )}
     </div>
   );
 }

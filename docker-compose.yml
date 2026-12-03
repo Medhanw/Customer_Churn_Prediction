@@ -1,0 +1,65 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: retainly_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-retainly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-retainly_change_me_in_prod}
+      POSTGRES_DB: ${POSTGRES_DB:-retainly_db}
+    volumes:
+      - retainly_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-retainly} -d ${POSTGRES_DB:-retainly_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: retainly_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-retainly}:${POSTGRES_PASSWORD:-retainly_change_me_in_prod}@db:5432/${POSTGRES_DB:-retainly_db}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-replace_with_a_long_random_secret_in_production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost}
+      UPLOAD_DIR: /app/storage/uploads
+      REPORTS_DIR: /app/storage/reports
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-25}
+    ports:
+      - "8000:8000"
+    volumes:
+      - retainly_uploads:/app/storage/uploads
+      - retainly_reports:/app/storage/reports
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: retainly_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5173:80"
+
+volumes:
+  retainly_pgdata:
+  retainly_uploads:
+  retainly_reports:

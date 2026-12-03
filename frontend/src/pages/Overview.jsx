@@ -1,19 +1,22 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 import {
   Users,
   UserCheck,
   UserX,
   TrendingUp,
-  DollarSign,
-  ShieldAlert,
-  Filter,
-  RotateCcw,
+  UploadCloud,
+  Database,
+  PieChart as PieIcon,
+  BrainCircuit,
+  Lightbulb,
+  FileText,
+  ArrowRight,
+  Home,
   AlertTriangle,
   RefreshCw,
-  PieChart as PieIcon,
-  BarChart3,
-  Lightbulb,
   CheckCircle2,
+  Sparkles,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -27,18 +30,46 @@ import {
   XAxis,
   YAxis,
   CartesianGrid,
-  AreaChart,
-  Area,
 } from "recharts";
-import {
-  getOverviewKPIs,
-  getChurnDistribution,
-  getChurnByContract,
-  getChurnByTenure,
-  getChurnByInternetService,
-  getChurnByPaymentMethod,
-  getRiskDistribution,
-} from "../api/client";
+import { getDatasetAnalytics } from "../api/client";
+import { useAuth } from "../context/AuthContext";
+import ModelPerformancePanel from "../components/ModelPerformancePanel";
+
+const platformCards = [
+  {
+    icon: Database,
+    title: "Dataset Intelligence",
+    desc: "Upload CSV and Excel customer datasets. Automatically inspect schema, missing values, and duplicates.",
+  },
+  {
+    icon: PieIcon,
+    title: "Customer Analytics",
+    desc: "Explore customer segments and discover behavioural patterns across categories and numerical metrics.",
+  },
+  {
+    icon: BrainCircuit,
+    title: "Predictive Intelligence",
+    desc: "Estimate customer churn risk and evaluate ML model performance dynamically on compatible labeled datasets.",
+  },
+  {
+    icon: Lightbulb,
+    title: "Business Insights",
+    desc: "Discover observed attrition drivers and retention opportunities grounded in your dataset.",
+  },
+  {
+    icon: FileText,
+    title: "Automated Reports",
+    desc: "Generate downloadable PDF executive audits and CSV exports tailored to your selected dataset.",
+  },
+];
+
+const gettingStartedSteps = [
+  { num: "1", title: "Step 1 — Upload your dataset", desc: "Import a CSV, XLSX, or XLS customer file in Dataset Studio." },
+  { num: "2", title: "Step 2 — Review data quality and configure columns", desc: "Inspect profiling diagnostics and confirm your churn target mapping." },
+  { num: "3", title: "Step 3 — Explore analytics and visualizations", desc: "Inspect segment charts, directory records, and numerical comparisons." },
+  { num: "4", title: "Step 4 — Evaluate model performance where supported", desc: "Review accuracy, precision, recall, F1, ROC-AUC, and confusion matrix." },
+  { num: "5", title: "Step 5 — Generate reports and business insights", desc: "Download PDF audits, CSV summaries, and retention recommendations." },
+];
 
 const CustomTooltip = ({ active, payload, label }) => {
   if (active && payload && payload.length) {
@@ -48,12 +79,10 @@ const CustomTooltip = ({ active, payload, label }) => {
         {payload.map((entry, index) => (
           <div key={`item-${index}`} className="custom-tooltip-row">
             <span>{entry.name}:</span>
-            <span className="val">
-              {typeof entry.value === "number"
-                ? entry.value.toLocaleString()
-                : entry.value}
+            <strong>
+              {typeof entry.value === "number" ? entry.value.toLocaleString() : entry.value}
               {entry.unit || ""}
-            </span>
+            </strong>
           </div>
         ))}
       </div>
@@ -62,585 +91,486 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
-export default function Overview({ apiStatus, onRetryConnection }) {
-  const [filters, setFilters] = useState({
-    contract: "All",
-    internet_service: "All",
-    payment_method: "All",
-    tenure_group: "All",
-  });
+export default function Overview() {
+  const { apiStatus, verifyApiHealth, activeDatasetId, activeDataset, datasets, selectActiveDataset } = useAuth();
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [dynamicData, setDynamicData] = useState(null);
+  const [selectedCatCol, setSelectedCatCol] = useState("");
+  const [selectedNumCol, setSelectedNumCol] = useState("");
 
-  const [kpis, setKpis] = useState(null);
-  const [churnDist, setChurnDist] = useState([]);
-  const [contractData, setContractData] = useState([]);
-  const [tenureData, setTenureData] = useState([]);
-  const [internetData, setInternetData] = useState([]);
-  const [paymentData, setPaymentData] = useState([]);
-  const [riskData, setRiskData] = useState([]);
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
+  const fetchDatasetOverview = useCallback(async (dsId) => {
+    if (!dsId) {
+      setDynamicData(null);
       setError(null);
-
-      const params = {};
-      if (filters.contract !== "All") params.contract = filters.contract;
-      if (filters.internet_service !== "All") params.internet_service = filters.internet_service;
-      if (filters.payment_method !== "All") params.payment_method = filters.payment_method;
-      if (filters.tenure_group !== "All") params.tenure_group = filters.tenure_group;
-
-      const [
-        kpiRes,
-        distRes,
-        contractRes,
-        tenureRes,
-        internetRes,
-        paymentRes,
-        riskRes,
-      ] = await Promise.all([
-        getOverviewKPIs(params),
-        getChurnDistribution(params),
-        getChurnByContract(params),
-        getChurnByTenure(params),
-        getChurnByInternetService(params),
-        getChurnByPaymentMethod(params),
-        getRiskDistribution(),
-      ]);
-
-      setKpis(kpiRes.data);
-      setChurnDist(distRes.data || []);
-      setContractData(contractRes.data || []);
-      setTenureData(tenureRes.data || []);
-      setInternetData(internetRes.data || []);
-      setPaymentData(paymentRes.data || []);
-      setRiskData(riskRes.data || []);
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await getDatasetAnalytics(dsId);
+      setDynamicData(res.data);
+      const cats = res.data?.categorical_analyses || [];
+      setSelectedCatCol(cats.length > 0 ? cats[0].column : "");
+      const nums = res.data?.numerical_analyses || [];
+      setSelectedNumCol(nums.length > 0 ? nums[0].column : "");
+      setError(null);
     } catch (err) {
-      console.error("Failed to load overview data:", err);
-      setError("Unable to connect to the backend API at http://127.0.0.1:8000.");
+      setError(err.response?.data?.detail || "Unable to load analytics for the selected dataset.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, [filters]);
+    let active = true;
+    (async () => {
+      if (active) {
+        await fetchDatasetOverview(activeDatasetId);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeDatasetId, fetchDatasetOverview]);
 
-  const handleFilterChange = (key, value) => {
-    setFilters((prev) => ({ ...prev, [key]: value }));
-  };
+  // =========================================================================
+  // WELCOME DASHBOARD (When NO dataset is selected)
+  // =========================================================================
+  if (!activeDatasetId) {
+    return (
+      <div className="page-content">
+        {/* A. Welcome Hero Section */}
+        <div
+          className="card"
+          style={{
+            background: "linear-gradient(135deg, #EAF3FF 0%, #FFFFFF 70%)",
+            borderColor: "#C8DEFF",
+            padding: "32px 30px",
+            marginBottom: 24,
+          }}
+        >
+          <div style={{ display: "grid", gridTemplateColumns: "1.15fr 0.85fr", gap: 28, alignItems: "center" }} className="charts-grid-2">
+            <div>
+              <span className="badge badge-gold" style={{ marginBottom: 12 }}>
+                <Sparkles size={12} /> Retainly • Turn Customer Data Into Intelligence
+              </span>
+              <h2 style={{ fontSize: 30, fontWeight: 800, color: "var(--navy)", letterSpacing: "-0.6px", lineHeight: 1.15 }}>
+                Welcome to Retainly
+              </h2>
+              <div style={{ fontSize: 16.5, fontWeight: 700, color: "var(--royal)", marginTop: 6 }}>
+                Transform customer data into actionable intelligence.
+              </div>
+              <p style={{ fontSize: 14, color: "var(--text-secondary)", marginTop: 12, maxWidth: 560, lineHeight: 1.65 }}>
+                Upload your customer dataset, explore behavioural patterns, evaluate churn risk, and generate meaningful business insights from your data.
+              </p>
 
-  const resetFilters = () => {
-    setFilters({
-      contract: "All",
-      internet_service: "All",
-      payment_method: "All",
-      tenure_group: "All",
-    });
-  };
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 22 }}>
+                <Link to="/app/dataset-studio" className="btn-primary" style={{ padding: "11px 20px" }}>
+                  <UploadCloud size={16} /> Upload New Dataset
+                </Link>
+                <a href="#platform-features" className="btn-secondary" style={{ padding: "11px 18px" }}>
+                  Explore Platform Features
+                </a>
+              </div>
+            </div>
 
-  const isDisconnected = apiStatus === "Offline" || error;
+            {/* Clean Analytics Theme Illustration */}
+            <div style={{ background: "#FFFFFF", borderRadius: 14, border: "1px solid #D6E4FA", padding: 18, boxShadow: "var(--shadow-sm)" }}>
+              <svg viewBox="0 0 380 190" style={{ width: "100%", height: "auto", display: "block" }} role="img" aria-label="Retainly Analytics Workspace Graphic">
+                <rect x="4" y="4" width="112" height="54" rx="8" fill="#F5F7FA" stroke="#E5EAF2" />
+                <text x="16" y="24" fill="#6B7280" fontSize="9.5" fontWeight="600">STEP 1</text>
+                <text x="16" y="44" fill="#123B68" fontSize="13" fontWeight="700">Upload Data</text>
+
+                <rect x="134" y="4" width="112" height="54" rx="8" fill="#EAF3FF" stroke="#C5DCFE" />
+                <text x="146" y="24" fill="#3478F6" fontSize="9.5" fontWeight="600">STEP 2</text>
+                <text x="146" y="44" fill="#123B68" fontSize="13" fontWeight="700">Profile &amp; Map</text>
+
+                <rect x="264" y="4" width="112" height="54" rx="8" fill="#FFF7DB" stroke="#F5D776" />
+                <text x="276" y="24" fill="#8F6800" fontSize="9.5" fontWeight="600">STEP 3</text>
+                <text x="276" y="44" fill="#123B68" fontSize="13" fontWeight="700">Insights &amp; PDF</text>
+
+                <rect x="4" y="74" width="372" height="110" rx="10" fill="#123B68" />
+                <text x="20" y="98" fill="#FFFFFF" fontSize="11.5" fontWeight="700">Isolated Customer Intelligence Workspace</text>
+                <path d="M24 156 L84 134 L144 142 L204 116 L264 126 L348 98" stroke="#FFC928" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="84" cy="134" r="4" fill="#3478F6" stroke="#FFFFFF" strokeWidth="1.5" />
+                <circle cx="204" cy="116" r="4" fill="#3478F6" stroke="#FFFFFF" strokeWidth="1.5" />
+                <circle cx="348" cy="98" r="4.5" fill="#FFC928" stroke="#FFFFFF" strokeWidth="1.5" />
+                <text x="20" y="173" fill="#CBD5E1" fontSize="9.5">Ready for your CSV or Excel dataset — no sample data preloaded</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        {/* B. Platform Overview Cards (5 Feature Introduction Cards) */}
+        <div id="platform-features" style={{ marginBottom: 24 }}>
+          <div style={{ marginBottom: 12 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 800, color: "var(--navy)" }}>Platform Overview</h3>
+            <p style={{ fontSize: 12.5, color: "var(--text-muted)" }}>Core capabilities unlocked once you upload and analyse a dataset</p>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+            {platformCards.map((card) => {
+              const Icon = card.icon;
+              return (
+                <div key={card.title} className="card" style={{ padding: 18 }}>
+                  <div className="feature-icon-box" style={{ width: 38, height: 38, marginBottom: 12 }}>
+                    <Icon size={19} />
+                  </div>
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>
+                    {card.title}
+                  </div>
+                  <p style={{ fontSize: 12.5, color: "var(--text-secondary)", lineHeight: 1.55 }}>
+                    {card.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* C. Getting Started 5-Step Workflow */}
+        <div className="card" style={{ marginBottom: 24 }}>
+          <div className="card-header">
+            <div>
+              <div className="card-title">Getting Started Workflow</div>
+              <div className="card-subtitle">Follow these five steps to turn your raw customer records into insights</div>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
+            {gettingStartedSteps.map((s) => (
+              <div key={s.num} style={{ background: "var(--bg-page)", border: "1px solid var(--border-light)", borderRadius: 8, padding: 14 }}>
+                <span className="badge badge-blue" style={{ marginBottom: 8 }}>Step {s.num}</span>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "var(--navy)", marginBottom: 4 }}>{s.title}</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{s.desc}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* D. Recent Datasets (Strictly owned by authenticated user) */}
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <div className="card-title">
+                <Database size={17} color="var(--royal)" /> Recent Datasets
+              </div>
+              <div className="card-subtitle">Datasets uploaded to your Retainly account</div>
+            </div>
+            <Link to="/app/dataset-studio" className="btn-secondary" style={{ padding: "6px 12px", fontSize: 12 }}>
+              Manage in Dataset Studio
+            </Link>
+          </div>
+
+          {datasets.length === 0 ? (
+            <div style={{ textAlign: "center", padding: "32px 16px", background: "var(--bg-page)", borderRadius: 10, border: "1px dashed var(--border-medium)" }}>
+              <Database size={28} color="var(--royal)" style={{ marginBottom: 8 }} />
+              <div style={{ fontSize: 14, fontWeight: 700, color: "var(--navy)" }}>
+                No datasets yet. Upload your first customer dataset to get started.
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <Link to="/app/dataset-studio" className="btn-primary" style={{ fontSize: 13 }}>
+                  <UploadCloud size={15} /> Upload Dataset
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="table-wrapper">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Dataset Name</th>
+                    <th>Upload Date</th>
+                    <th>Record Count</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {datasets.map((ds) => (
+                    <tr key={ds.id}>
+                      <td style={{ fontWeight: 700, color: "var(--navy)" }}>{ds.name}</td>
+                      <td style={{ color: "var(--text-secondary)" }}>{new Date(ds.created_at).toLocaleString()}</td>
+                      <td>{ds.row_count.toLocaleString()} rows &bull; {ds.column_count} cols</td>
+                      <td>
+                        <span className={`badge ${ds.processing_status === "failed" ? "badge-high" : "badge-low"}`}>
+                          <CheckCircle2 size={11} /> {ds.processing_status || "processed"}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          style={{ padding: "5px 12px", fontSize: 12 }}
+                          onClick={() => selectActiveDataset(ds.id)}
+                        >
+                          Open Dataset <ArrowRight size={13} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // SELECTED DATASET DASHBOARD
+  // =========================================================================
+  const kpis = dynamicData?.kpis;
+  const currentCatObj = dynamicData?.categorical_analyses?.find((c) => c.column === selectedCatCol);
+  const currentNumObj = dynamicData?.numerical_analyses?.find((n) => n.column === selectedNumCol);
 
   return (
     <div className="page-content">
-      {/* Disconnected Notice if API is offline */}
-      {isDisconnected && (
-        <div className="connection-banner">
-          <div className="connection-banner-text">
-            <AlertTriangle size={18} color="var(--risk-high)" />
-            <span>
-              <strong>Backend Disconnected:</strong> The application is unable to reach the API server at <code>http://127.0.0.1:8000</code>. Run <code>run_backend.bat</code> to start the server.
-            </span>
+      {(apiStatus === "Offline" || error) && (
+        <div className="alert alert-error" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <AlertTriangle size={18} />
+            <span>{error || "Backend API is unreachable."}</span>
           </div>
           <button
             type="button"
-            className="btn-primary"
-            style={{ padding: "6px 14px", fontSize: 12 }}
+            className="btn-secondary"
+            style={{ padding: "5px 12px", fontSize: 12 }}
             onClick={() => {
-              if (onRetryConnection) onRetryConnection();
-              loadData();
+              verifyApiHealth();
+              setLoading(true);
+              fetchDatasetOverview(activeDatasetId);
             }}
           >
-            <RefreshCw size={13} /> Retry Connection
+            <RefreshCw size={12} /> Retry
           </button>
         </div>
       )}
 
-      {/* Dataset Filters Toolbar */}
-      <div className="filter-toolbar">
-        <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--gold-primary)", fontWeight: 700, fontSize: 12.5, marginRight: 6 }}>
-          <Filter size={14} /> Cohort Filters:
-        </div>
-
-        <div className="filter-group">
-          <label className="filter-label">Contract:</label>
-          <select
-            className="filter-select"
-            value={filters.contract}
-            onChange={(e) => handleFilterChange("contract", e.target.value)}
-          >
-            <option value="All">All Contracts (7,043)</option>
-            <option value="Month-to-month">Month-to-month</option>
-            <option value="One year">One year</option>
-            <option value="Two year">Two year</option>
-          </select>
-        </div>
-
-        <div className="filter-group">
-          <label className="filter-label">Internet Service:</label>
-          <select
-            className="filter-select"
-            value={filters.internet_service}
-            onChange={(e) => handleFilterChange("internet_service", e.target.value)}
-          >
-            <option value="All">All Services</option>
-            <option value="Fiber optic">Fiber optic</option>
-            <option value="DSL">DSL</option>
-            <option value="No">No Internet</option>
-          </select>
-        </div>
-
-        <div className="filter-group">
-          <label className="filter-label">Payment Method:</label>
-          <select
-            className="filter-select"
-            value={filters.payment_method}
-            onChange={(e) => handleFilterChange("payment_method", e.target.value)}
-          >
-            <option value="All">All Methods</option>
-            <option value="Electronic check">Electronic check</option>
-            <option value="Mailed check">Mailed check</option>
-            <option value="Bank transfer (automatic)">Bank transfer (auto)</option>
-            <option value="Credit card (automatic)">Credit card (auto)</option>
-          </select>
-        </div>
-
-        <div className="filter-group">
-          <label className="filter-label">Tenure:</label>
-          <select
-            className="filter-select"
-            value={filters.tenure_group}
-            onChange={(e) => handleFilterChange("tenure_group", e.target.value)}
-          >
-            <option value="All">All Cohorts</option>
-            <option value="0-12 Months">0-12 Months</option>
-            <option value="13-24 Months">13-24 Months</option>
-            <option value="25-48 Months">25-48 Months</option>
-            <option value="49-60 Months">49-60 Months</option>
-            <option value="61-72 Months">61-72 Months</option>
-          </select>
-        </div>
-
-        <button type="button" className="btn-reset" onClick={resetFilters}>
-          <RotateCcw size={13} />
-          Reset Filters
-        </button>
-      </div>
-
-      {/* 7 KPI Cards: Balanced 4 + 3 Grid */}
-      <div className="kpi-section">
-        {/* Row 1: 4 Cards */}
-        <div className="kpi-row-4">
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span className="kpi-label">Total Customers</span>
-              <div className="kpi-icon"><Users size={16} /></div>
+      {/* Selected Dataset Header Bar */}
+      <div className="card" style={{ marginBottom: 20, background: "var(--bg-soft-blue)", borderColor: "#C8DEFF", padding: "14px 18px" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <div style={{ fontSize: 16, fontWeight: 800, color: "var(--navy)", display: "flex", alignItems: "center", gap: 8 }}>
+              <Database size={17} color="var(--royal)" />
+              {activeDataset?.name || dynamicData?.dataset?.name || "Selected Dataset"}
             </div>
-            <div className="kpi-value">
-              {loading ? "..." : (kpis?.total_customers?.toLocaleString() ?? "—")}
-            </div>
-            <div className="kpi-desc">Cohort size under current filter</div>
-          </div>
-
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span className="kpi-label">Active Retained</span>
-              <div className="kpi-icon"><UserCheck size={16} /></div>
-            </div>
-            <div className="kpi-value">
-              {loading ? "..." : (kpis?.active_customers?.toLocaleString() ?? "—")}
-            </div>
-            <div className="kpi-desc">
-              {kpis?.total_customers
-                ? `${(((kpis.active_customers) / kpis.total_customers) * 100).toFixed(1)}% retention rate`
-                : "Active customer accounts"}
+            <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+              {(activeDataset?.row_count ?? kpis?.total_customers ?? 0).toLocaleString()} records &bull; Status: <strong>{activeDataset?.processing_status || "processed"}</strong>
             </div>
           </div>
 
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span className="kpi-label">Churned Customers</span>
-              <div className="kpi-icon"><UserX size={16} /></div>
-            </div>
-            <div className="kpi-value">
-              {loading ? "..." : (kpis?.churned_customers?.toLocaleString() ?? "—")}
-            </div>
-            <div className="kpi-desc">Historical service cancellations</div>
-          </div>
-
-          <div className="kpi-card accent-gold">
-            <div className="kpi-header">
-              <span className="kpi-label" style={{ color: "var(--gold-primary)" }}>Overall Churn Rate</span>
-              <div className="kpi-icon"><TrendingUp size={16} /></div>
-            </div>
-            <div className="kpi-value">
-              {loading ? "..." : (kpis?.churn_rate != null ? `${kpis.churn_rate}%` : "—")}
-            </div>
-            <div className="kpi-desc">Baseline benchmark 26.54%</div>
-          </div>
-        </div>
-
-        {/* Row 2: 3 Cards */}
-        <div className="kpi-row-3">
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span className="kpi-label">Avg Monthly Charges</span>
-              <div className="kpi-icon"><DollarSign size={16} /></div>
-            </div>
-            <div className="kpi-value">
-              {loading ? "..." : (kpis?.avg_monthly_charges != null ? `$${kpis.avg_monthly_charges.toFixed(2)}` : "—")}
-            </div>
-            <div className="kpi-desc">Mean recurring revenue per account</div>
-          </div>
-
-          <div className="kpi-card">
-            <div className="kpi-header">
-              <span className="kpi-label" style={{ color: "var(--risk-high)" }}>High-Risk Accounts</span>
-              <div className="kpi-icon" style={{ color: "var(--risk-high)" }}><ShieldAlert size={16} /></div>
-            </div>
-            <div className="kpi-value" style={{ color: "var(--risk-high)" }}>
-              {loading ? "..." : (kpis?.high_risk_customers?.toLocaleString() ?? "—")}
-            </div>
-            <div className="kpi-desc">Model churn probability &gt; 60%</div>
-          </div>
-
-          <div className="kpi-card accent-gold">
-            <div className="kpi-header">
-              <span className="kpi-label" style={{ color: "var(--gold-primary)" }}>MRR At Risk</span>
-              <div className="kpi-icon"><DollarSign size={16} /></div>
-            </div>
-            <div className="kpi-value">
-              {loading ? "..." : (kpis?.mrr_at_risk != null ? `$${kpis.mrr_at_risk.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—")}
-            </div>
-            <div className="kpi-desc">Active high-risk monthly revenue</div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn-secondary" style={{ padding: "7px 12px", fontSize: 12 }} onClick={() => selectActiveDataset(null)}>
+              <Home size={13} /> Welcome Home
+            </button>
+            <Link to="/app/dataset-studio" className="btn-primary" style={{ padding: "7px 14px", fontSize: 12 }}>
+              Open Dataset Studio
+            </Link>
           </div>
         </div>
       </div>
 
-      {/* 6 Recharts in a Balanced 2-Column Grid */}
-      <div className="charts-grid-2">
-        {/* Chart A: Customer Churn Distribution */}
-        <div className="chart-card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Customer Churn Distribution</div>
-              <div className="card-subtitle">Active retained subscribers vs discontinued accounts</div>
+      {loading || !dynamicData ? (
+        <div className="card" style={{ padding: 40, textAlign: "center", color: "var(--text-muted)" }}>
+          Loading dataset intelligence...
+        </div>
+      ) : (
+        <>
+          {/* Dataset KPIs */}
+          <div className="kpi-grid-4">
+            <div className="kpi-card">
+              <div className="kpi-top">
+                <span className="kpi-label">Total Records</span>
+                <div className="kpi-icon-wrap"><Users size={16} /></div>
+              </div>
+              <div className="kpi-value">{kpis.total_customers.toLocaleString()}</div>
+              <div className="kpi-desc">{dynamicData.dataset.column_count} profiled columns</div>
             </div>
-            <span className="badge badge-retained">Historical</span>
-          </div>
 
-          <div className="chart-container">
-            {churnDist.length > 0 ? (
+            {kpis.has_churn_target ? (
               <>
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={churnDist}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={68}
-                      outerRadius={96}
-                      paddingAngle={4}
-                      dataKey="value"
-                    >
-                      {churnDist.map((entry, index) => (
-                        <Cell
-                          key={`cell-${index}`}
-                          fill={entry.name.includes("Active") ? "#FFFFFF" : "#FFC928"}
-                          stroke="var(--bg-card)"
-                          strokeWidth={2}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip content={<CustomTooltip />} />
-                    <Legend
-                      verticalAlign="bottom"
-                      height={32}
-                      formatter={(value, entry) => (
-                        <span style={{ color: "var(--text-secondary)", fontSize: 11.5, marginRight: 14 }}>
-                          {value}: <strong style={{ color: entry.color }}>{entry.payload?.percentage}%</strong>
-                        </span>
-                      )}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                {/* Center Stat Overlay */}
-                <div className="donut-center-overlay">
-                  <span className="donut-center-val">
-                    {kpis?.churn_rate ?? 26.5}%
-                  </span>
-                  <span className="donut-center-lbl">Churn Rate</span>
+                <div className="kpi-card">
+                  <div className="kpi-top">
+                    <span className="kpi-label">Retained</span>
+                    <div className="kpi-icon-wrap" style={{ color: "var(--success)", background: "var(--success-soft)" }}><UserCheck size={16} /></div>
+                  </div>
+                  <div className="kpi-value">{kpis.active_customers.toLocaleString()}</div>
+                  <div className="kpi-desc">{kpis.retention_rate}% retention rate</div>
+                </div>
+
+                <div className="kpi-card">
+                  <div className="kpi-top">
+                    <span className="kpi-label">Churned</span>
+                    <div className="kpi-icon-wrap" style={{ color: "var(--danger)", background: "var(--danger-soft)" }}><UserX size={16} /></div>
+                  </div>
+                  <div className="kpi-value">{kpis.churned_customers.toLocaleString()}</div>
+                  <div className="kpi-desc">Target: {dynamicData.dataset.mapping?.churn_target_col}</div>
+                </div>
+
+                <div className="kpi-card accent">
+                  <div className="kpi-top">
+                    <span className="kpi-label">Observed Churn Rate</span>
+                    <div className="kpi-icon-wrap" style={{ background: "var(--gold-soft)", color: "#8F6800" }}><TrendingUp size={16} /></div>
+                  </div>
+                  <div className="kpi-value">{kpis.churn_rate}%</div>
+                  <div className="kpi-desc">Missing: {kpis.missing_percentage}% &bull; Dupes: {kpis.duplicate_count}</div>
                 </div>
               </>
             ) : (
-              <div className="chart-empty-state">
-                <PieIcon size={32} />
-                <span>{loading ? "Loading chart metrics..." : "No churn distribution data available"}</span>
-              </div>
+              <>
+                <div className="kpi-card">
+                  <div className="kpi-top"><span className="kpi-label">Missing Data</span></div>
+                  <div className="kpi-value">{kpis.missing_percentage}%</div>
+                  <div className="kpi-desc">Across dataset cells</div>
+                </div>
+                <div className="kpi-card">
+                  <div className="kpi-top"><span className="kpi-label">Duplicate Rows</span></div>
+                  <div className="kpi-value">{kpis.duplicate_count}</div>
+                  <div className="kpi-desc">Exact row matches</div>
+                </div>
+                <div className="kpi-card accent">
+                  <div className="kpi-top"><span className="kpi-label">Analysis Mode</span></div>
+                  <div className="kpi-value" style={{ fontSize: 19 }}>Exploratory</div>
+                  <div className="kpi-desc">No churn target mapped</div>
+                </div>
+              </>
             )}
           </div>
-        </div>
 
-        {/* Chart B: Churn by Contract Type */}
-        <div className="chart-card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Churn by Contract Type</div>
-              <div className="card-subtitle">Month-to-month contracts vs 1-Year and 2-Year commitments</div>
-            </div>
-            <span className="badge badge-retained">Commitment</span>
-          </div>
-
-          <div className="chart-container">
-            {contractData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={contractData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }} barSize={26}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                  <XAxis dataKey="Contract" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                  <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend verticalAlign="top" align="right" wrapperStyle={{ paddingBottom: 8, fontSize: 11.5 }} />
-                  <Bar dataKey="active" name="Retained" fill="#FFFFFF" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="churned" name="Churned" fill="#FFC928" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="chart-empty-state">
-                <BarChart3 size={32} />
-                <span>{loading ? "Loading contract metrics..." : "No contract data available"}</span>
+          {/* Dataset Charts */}
+          <div className="charts-grid-2" style={{ marginTop: 18 }}>
+            <div className="card">
+              <div className="card-header">
+                <div>
+                  <div className="card-title">
+                    {kpis.has_churn_target ? "Customer Churn Distribution" : "Feature Type Breakdown"}
+                  </div>
+                  <div className="card-subtitle">
+                    {kpis.has_churn_target ? `Actual labels in ${dynamicData.dataset.name}` : "Numerical vs. categorical features"}
+                  </div>
+                </div>
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Chart C: Churn by Tenure Cohorts */}
-        <div className="chart-card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Churn Across Tenure Cohorts</div>
-              <div className="card-subtitle">Early subscriber attrition vs long-term account loyalty</div>
-            </div>
-            <span className="badge badge-retained">Tenure</span>
-          </div>
-
-          <div className="chart-container">
-            {tenureData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={tenureData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="goldGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#FFC928" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#FFC928" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                  <XAxis dataKey="TenureGroup" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                  <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend verticalAlign="top" align="right" wrapperStyle={{ paddingBottom: 8, fontSize: 11.5 }} />
-                  <Area type="monotone" dataKey="churned" name="Churned Accounts" stroke="#FFC928" strokeWidth={2} fillOpacity={1} fill="url(#goldGradient)" />
-                  <Area type="monotone" dataKey="active" name="Active Retained" stroke="#FFFFFF" strokeWidth={2} fillOpacity={0.08} fill="#FFFFFF" />
-                </AreaChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="chart-empty-state">
-                <BarChart3 size={32} />
-                <span>{loading ? "Loading tenure metrics..." : "No tenure data available"}</span>
+              <div className="chart-container">
+                {kpis.has_churn_target && dynamicData.churn_distribution.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={dynamicData.churn_distribution} cx="50%" cy="50%" innerRadius={64} outerRadius={96} paddingAngle={4} dataKey="value">
+                        <Cell fill="#123B68" />
+                        <Cell fill="#FFC928" />
+                      </Pie>
+                      <Tooltip content={<CustomTooltip />} />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={[
+                          { name: "Numerical", value: dynamicData.numerical_analyses.length },
+                          { name: "Categorical", value: dynamicData.categorical_analyses.length },
+                        ]}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={60}
+                        outerRadius={90}
+                        dataKey="value"
+                      >
+                        <Cell fill="#3478F6" />
+                        <Cell fill="#FFC928" />
+                      </Pie>
+                      <Tooltip content={<CustomTooltip />} />
+                      <Legend />
+                    </PieChart>
+                  </ResponsiveContainer>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Chart D: Churn by Internet Service */}
-        <div className="chart-card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Churn Rate by Internet Service</div>
-              <div className="card-subtitle">Fiber optic vs DSL vs No Internet service</div>
             </div>
-            <span className="badge badge-retained">Service Type</span>
-          </div>
 
-          <div className="chart-container">
-            {internetData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={internetData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }} barSize={34}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                  <XAxis dataKey="InternetService" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                  <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} unit="%" />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Legend verticalAlign="top" align="right" wrapperStyle={{ paddingBottom: 8, fontSize: 11.5 }} />
-                  <Bar dataKey="churn_rate" name="Churn Rate %" fill="#FFC928" unit="%" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="chart-empty-state">
-                <BarChart3 size={32} />
-                <span>{loading ? "Loading internet metrics..." : "No internet data available"}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Chart E: Churn by Payment Method */}
-        <div className="chart-card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Payment Method Analysis</div>
-              <div className="card-subtitle">Electronic check friction vs automated autopay billing</div>
-            </div>
-            <span className="badge badge-retained">Billing</span>
-          </div>
-
-          <div className="chart-container">
-            {paymentData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={paymentData} layout="vertical" margin={{ top: 10, right: 20, left: 10, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" horizontal={false} />
-                  <XAxis type="number" stroke="var(--text-muted)" fontSize={11} tickLine={false} unit="%" />
-                  <YAxis type="category" dataKey="PaymentMethod" stroke="var(--text-muted)" fontSize={10} width={110} tickLine={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="churn_rate" name="Churn Rate %" fill="#FFC928" unit="%" radius={[0, 4, 4, 0]} barSize={18} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="chart-empty-state">
-                <BarChart3 size={32} />
-                <span>{loading ? "Loading payment metrics..." : "No payment data available"}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Chart F: Customer Risk Distribution */}
-        <div className="chart-card">
-          <div className="card-header">
-            <div>
-              <div className="card-title">Model-Calibrated Risk Tiers</div>
-              <div className="card-subtitle">Predicted risk breakdown: High (&gt;60%), Med (30-60%), Low (&lt;30%)</div>
-            </div>
-            <span className="badge badge-medium">ML Model</span>
-          </div>
-
-          <div className="chart-container">
-            {riskData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={riskData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }} barSize={36}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" vertical={false} />
-                  <XAxis dataKey="Risk_Category" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
-                  <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} axisLine={false} />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="total" name="Total Accounts" radius={[4, 4, 0, 0]}>
-                    {riskData.map((entry, index) => (
-                      <Cell
-                        key={`cell-${index}`}
-                        fill={
-                          entry.Risk_Category === "High"
-                            ? "#EF4444"
-                            : entry.Risk_Category === "Medium"
-                            ? "#FFC928"
-                            : "#10B981"
-                        }
-                      />
+            <div className="card">
+              <div className="card-header">
+                <div>
+                  <div className="card-title">Segment Comparison</div>
+                  <div className="card-subtitle">Inspect category distributions across features</div>
+                </div>
+                {dynamicData.categorical_analyses?.length > 0 && (
+                  <select className="filter-select" value={selectedCatCol} onChange={(e) => setSelectedCatCol(e.target.value)}>
+                    {dynamicData.categorical_analyses.map((c) => (
+                      <option key={c.column} value={c.column}>{c.column}</option>
                     ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="chart-empty-state">
-                <BarChart3 size={32} />
-                <span>{loading ? "Loading risk metrics..." : "No risk tier data available"}</span>
+                  </select>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Section 7: Additional Dashboard Polish - Executive Observations */}
-      <div className="insights-section">
-        <div className="card-header" style={{ marginBottom: 12 }}>
-          <div>
-            <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <Lightbulb size={16} color="var(--gold-primary)" />
-              Executive Churn Findings & Strategic Opportunities
-            </div>
-            <div className="card-subtitle">
-              Empirical insights calculated dynamically from the 7,043 customer accounts in the dataset
-            </div>
-          </div>
-        </div>
-
-        <div className="insights-grid">
-          {/* Finding 1 */}
-          <div className="insight-card">
-            <div>
-              <div className="insight-top">
-                <span className="insight-title">Contract Vulnerability</span>
-                <span className="badge badge-high">Critical</span>
-              </div>
-              <div className="insight-stat red">42.7% Churn</div>
-              <div className="insight-desc">
-                Month-to-month contracts experience a 42.7% churn rate, compared to 11.3% for 1-year and 2.8% for 2-year agreements.
+              <div className="chart-container">
+                {currentCatObj ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={currentCatObj.categories}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF2" vertical={false} />
+                      <XAxis dataKey="category" stroke="#6B7280" fontSize={11} />
+                      <YAxis stroke="#6B7280" fontSize={11} />
+                      <Tooltip content={<CustomTooltip />} />
+                      <Legend />
+                      {kpis.has_churn_target ? (
+                        <>
+                          <Bar dataKey="retained" name="Retained" fill="#3478F6" radius={[4, 4, 0, 0]} />
+                          <Bar dataKey="churned" name="Churned" fill="#FFC928" radius={[4, 4, 0, 0]} />
+                        </>
+                      ) : (
+                        <Bar dataKey="total" name="Count" fill="#123B68" radius={[4, 4, 0, 0]} />
+                      )}
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-muted)", fontSize: 13 }}>
+                    No categorical segment columns available.
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Finding 2 */}
-          <div className="insight-card">
-            <div>
-              <div className="insight-top">
-                <span className="insight-title">Autopay Retention Moat</span>
-                <span className="badge badge-medium">High</span>
+          {dynamicData.numerical_analyses?.length > 0 && currentNumObj && (
+            <div className="card" style={{ marginBottom: 22 }}>
+              <div className="card-header">
+                <div>
+                  <div className="card-title">Numerical Distribution: {currentNumObj.column}</div>
+                  <div className="card-subtitle">Histogram across value intervals</div>
+                </div>
+                <select className="filter-select" value={selectedNumCol} onChange={(e) => setSelectedNumCol(e.target.value)}>
+                  {dynamicData.numerical_analyses.map((n) => (
+                    <option key={n.column} value={n.column}>{n.column}</option>
+                  ))}
+                </select>
               </div>
-              <div className="insight-stat">45.3% vs 15.2%</div>
-              <div className="insight-desc">
-                Electronic check users exhibit 45.3% churn versus ~15% for automatic bank transfer or credit card autopay.
+              <div className="chart-container">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={currentNumObj.histogram}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E5EAF2" vertical={false} />
+                    <XAxis dataKey="range" stroke="#6B7280" fontSize={10.5} />
+                    <YAxis stroke="#6B7280" fontSize={11} />
+                    <Tooltip content={<CustomTooltip />} />
+                    <Legend />
+                    {kpis.has_churn_target ? (
+                      <>
+                        <Bar dataKey="retained" name="Retained" stackId="a" fill="#3478F6" />
+                        <Bar dataKey="churned" name="Churned" stackId="a" fill="#FFC928" />
+                      </>
+                    ) : (
+                      <Bar dataKey="count" name="Frequency" fill="#3478F6" radius={[4, 4, 0, 0]} />
+                    )}
+                  </BarChart>
+                </ResponsiveContainer>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Finding 3 */}
-          <div className="insight-card">
-            <div>
-              <div className="insight-top">
-                <span className="insight-title">Service Stickiness</span>
-                <span className="badge badge-low">Protective</span>
-              </div>
-              <div className="insight-stat" style={{ color: "var(--risk-low)" }}>&lt; 15% Churn</div>
-              <div className="insight-desc">
-                Accounts adopting Tech Support and Online Security retain at over 85%, cutting average attrition in half.
-              </div>
-            </div>
-          </div>
-
-          {/* Finding 4 */}
-          <div className="insight-card">
-            <div>
-              <div className="insight-top">
-                <span className="insight-title">Revenue at Stake</span>
-                <span className="badge badge-medium">Revenue</span>
-              </div>
-              <div className="insight-stat">$18,981.70</div>
-              <div className="insight-desc">
-                Monthly recurring revenue actively at risk across 951 high-risk accounts identified by the Gradient Boosting model.
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+          {/* Dynamic Model Performance Section for THIS dataset */}
+          <ModelPerformancePanel evaluation={dynamicData.model_evaluation} />
+        </>
+      )}
     </div>
   );
 }

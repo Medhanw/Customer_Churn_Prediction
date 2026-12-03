@@ -1,185 +1,230 @@
-import React, { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
-  Settings as SettingsIcon,
-  Cpu,
-  Layers,
+  User,
+  Lock,
   Database,
-  ShieldCheck,
+  Cpu,
   CheckCircle2,
-  Terminal,
-  Activity,
+  AlertCircle,
+  LogOut,
+  Save,
 } from "lucide-react";
-import { getModelInfo, checkHealth } from "../api/client";
+import {
+  changePassword,
+  getModelInfo,
+  updateUserProfile,
+} from "../api/client";
+import { useAuth } from "../context/AuthContext";
 
 export default function Settings() {
+  const { user, refreshUser, datasets, activeDatasetId, activeDataset, selectActiveDataset, logout } = useAuth();
+
+  const [fullName, setFullName] = useState(user?.full_name || "");
+  const [organization, setOrganization] = useState(user?.organization || "");
+  const [role, setRole] = useState(user?.role || "Analytics Member");
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState("");
+  const [profileErr, setProfileErr] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwdSaving, setPwdSaving] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState("");
+  const [pwdErr, setPwdErr] = useState("");
+
   const [modelInfo, setModelInfo] = useState(null);
-  const [health, setHealth] = useState(null);
 
   useEffect(() => {
-    async function loadData() {
-      try {
-        const [mRes, hRes] = await Promise.all([getModelInfo(), checkHealth()]);
-        setModelInfo(mRes.data);
-        setHealth(hRes.data);
-      } catch (err) {
-        console.error("Failed to load settings data:", err);
-      }
-    }
-    loadData();
+    getModelInfo()
+      .then((res) => setModelInfo(res.data))
+      .catch(() => {});
   }, []);
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    setProfileSaving(true);
+    setProfileMsg("");
+    setProfileErr("");
+    try {
+      await updateUserProfile({
+        full_name: fullName.trim(),
+        organization: organization.trim(),
+        role: role.trim(),
+      });
+      await refreshUser();
+      setProfileMsg("Profile updated successfully.");
+    } catch (err) {
+      setProfileErr(err.response?.data?.detail || "Failed to update profile.");
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPwdMsg("");
+    setPwdErr("");
+
+    if (newPassword !== confirmPassword) {
+      setPwdErr("New password and confirmation do not match.");
+      return;
+    }
+    setPwdSaving(true);
+    try {
+      const res = await changePassword({
+        current_password: currentPassword,
+        new_password: newPassword,
+        confirm_password: confirmPassword,
+      });
+      setPwdMsg(res.data.message || "Password updated.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setPwdErr(typeof detail === "string" ? detail : "Unable to update password.");
+    } finally {
+      setPwdSaving(false);
+    }
+  };
+
+  const activeEval = activeDataset?.evaluation;
 
   return (
     <div className="page-content">
-      {/* Overview Card */}
-      <div className="card" style={{ marginBottom: 24, background: "linear-gradient(135deg, #131620, #1A1F2C)" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "var(--text-primary)" }}>
-              Platform Infrastructure & Machine Learning Architecture
-            </div>
-            <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 6, maxWidth: 750 }}>
-              Technical specifications, model evaluation metrics, runtime environment, and risk-scoring calibration thresholds governing the ChurnIQ production system.
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--bg-elevated)", padding: "8px 14px", borderRadius: 8, border: "1px solid var(--border-subtle)" }}>
-            <Activity size={16} color="var(--risk-low)" />
-            <span style={{ fontSize: 12, fontWeight: 600 }}>Engine: Online</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Model Performance Evaluation Cards */}
-      <div className="card" style={{ marginBottom: 24 }}>
-        <div className="card-title" style={{ marginBottom: 6, display: "flex", alignItems: "center", gap: 8 }}>
-          <Cpu size={18} color="var(--gold-primary)" />
-          Model Evaluation Performance (Held-out Test Dataset)
-        </div>
-        <div className="card-subtitle" style={{ marginBottom: 20 }}>
-          Verified metrics from the scikit-learn 1.6.1 Gradient Boosting pipeline test partition
-        </div>
-
-        <div className="kpi-grid" style={{ marginBottom: 10 }}>
-          <div className="kpi-card highlight">
-            <div className="kpi-label" style={{ color: "var(--gold-primary)" }}>ROC-AUC Score</div>
-            <div className="kpi-value" style={{ color: "var(--gold-primary)" }}>
-              {modelInfo?.roc_auc != null ? Number(modelInfo.roc_auc).toFixed(4) : "0.8454"}
-            </div>
-            <div className="kpi-desc">Class discriminative power</div>
-          </div>
-
-          <div className="kpi-card">
-            <div className="kpi-label">Accuracy</div>
-            <div className="kpi-value">
-              {modelInfo?.accuracy != null ? `${(Number(modelInfo.accuracy) * 100).toFixed(2)}%` : "79.84%"}
-            </div>
-            <div className="kpi-desc">Correctly classified accounts</div>
-          </div>
-
-          <div className="kpi-card">
-            <div className="kpi-label">Precision</div>
-            <div className="kpi-value">
-              {modelInfo?.precision != null ? `${(Number(modelInfo.precision) * 100).toFixed(2)}%` : "65.52%"}
-            </div>
-            <div className="kpi-desc">True churners / flagged churners</div>
-          </div>
-
-          <div className="kpi-card">
-            <div className="kpi-label">Recall (Sensitivity)</div>
-            <div className="kpi-value">
-              {modelInfo?.recall != null ? `${(Number(modelInfo.recall) * 100).toFixed(2)}%` : "50.80%"}
-            </div>
-            <div className="kpi-desc">Captured actual churn volume</div>
-          </div>
-
-          <div className="kpi-card">
-            <div className="kpi-label">F1-Score</div>
-            <div className="kpi-value">
-              {modelInfo?.f1_score != null ? Number(modelInfo.f1_score).toFixed(4) : "0.5723"}
-            </div>
-            <div className="kpi-desc">Harmonic mean precision & recall</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Model Specs & Pipeline */}
       <div className="charts-grid-2">
-        {/* Pipeline Architecture */}
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 14 }}>
-            Pipeline Architecture & Hyperparameters
+          <div className="card-header">
+            <div>
+              <div className="card-title"><User size={17} color="var(--royal)" /> Profile &amp; Account</div>
+              <div className="card-subtitle">
+                Account created: {user?.created_at ? new Date(user.created_at).toLocaleDateString() : "—"}
+              </div>
+            </div>
+            <span className="badge badge-blue">User #{user?.id}</span>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, fontSize: 13 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Algorithm</span>
-              <strong style={{ color: "var(--text-primary)" }}>GradientBoostingClassifier</strong>
+
+          {profileErr && <div className="alert alert-error"><AlertCircle size={16} /><span>{profileErr}</span></div>}
+          {profileMsg && <div className="alert alert-success"><CheckCircle2 size={16} /><span>{profileMsg}</span></div>}
+
+          <form onSubmit={handleSaveProfile}>
+            <div className="form-group">
+              <label className="form-label">Email Address</label>
+              <input type="email" className="form-input" value={user?.email || ""} disabled style={{ background: "var(--bg-page)" }} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Full Name</label>
+              <input type="text" className="form-input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Organization</label>
+              <input type="text" className="form-input" value={organization} onChange={(e) => setOrganization(e.target.value)} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Workspace Role</label>
+              <input type="text" className="form-input" value={role} onChange={(e) => setRole(e.target.value)} />
             </div>
 
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Serialized Scikit-Learn</span>
-              <strong style={{ color: "var(--gold-primary)", fontFamily: "var(--font-mono)" }}>1.6.1</strong>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <button type="submit" className="btn-primary" disabled={profileSaving}>
+                <Save size={15} /> {profileSaving ? "Saving..." : "Save Profile"}
+              </button>
+              <button type="button" className="btn-danger-outline" onClick={logout}>
+                <LogOut size={15} /> Sign Out
+              </button>
             </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              <span style={{ color: "var(--text-secondary)" }}>n_estimators</span>
-              <strong style={{ color: "var(--text-primary)" }}>200 trees</strong>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              <span style={{ color: "var(--text-secondary)" }}>learning_rate</span>
-              <strong style={{ color: "var(--text-primary)" }}>0.05</strong>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              <span style={{ color: "var(--text-secondary)" }}>max_depth</span>
-              <strong style={{ color: "var(--text-primary)" }}>2</strong>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              <span style={{ color: "var(--text-secondary)" }}>random_state</span>
-              <strong style={{ color: "var(--text-primary)" }}>42</strong>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0" }}>
-              <span style={{ color: "var(--text-secondary)" }}>Total Feature Dimensions</span>
-              <strong style={{ color: "var(--gold-primary)" }}>26 Features (19 Raw + 7 Engineered)</strong>
-            </div>
-          </div>
+          </form>
         </div>
 
-        {/* Risk Calibration Rules */}
         <div className="card">
-          <div className="card-title" style={{ marginBottom: 14 }}>
-            Empirical Risk Calibration Thresholds
+          <div className="card-header">
+            <div>
+              <div className="card-title"><Lock size={17} color="var(--royal)" /> Security &amp; Password</div>
+              <div className="card-subtitle">Passwords are hashed with Argon2</div>
+            </div>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div style={{ background: "rgba(239, 68, 68, 0.1)", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: 8, padding: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontWeight: 700, color: "var(--risk-high)", fontSize: 13 }}>High Risk Tier</span>
-                <span style={{ fontWeight: 700, color: "var(--risk-high)", fontSize: 12 }}>Probability &gt; 60%</span>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>
-                Captures 951 customers in the dataset with severe churn likelihood. Requires priority retention outreach, account manager intervention, and high-value incentives.
-              </div>
+
+          {pwdErr && <div className="alert alert-error"><AlertCircle size={16} /><span>{pwdErr}</span></div>}
+          {pwdMsg && <div className="alert alert-success"><CheckCircle2 size={16} /><span>{pwdMsg}</span></div>}
+
+          <form onSubmit={handleChangePassword}>
+            <div className="form-group">
+              <label className="form-label">Current Password</label>
+              <input type="password" className="form-input" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">New Password</label>
+              <input type="password" className="form-input" placeholder="8+ chars, letters & numbers" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Confirm New Password</label>
+              <input type="password" className="form-input" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required />
             </div>
 
-            <div style={{ background: "rgba(255, 201, 40, 0.1)", border: "1px solid rgba(255, 201, 40, 0.3)", borderRadius: 8, padding: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontWeight: 700, color: "var(--gold-primary)", fontSize: 13 }}>Medium Risk Tier</span>
-                <span style={{ fontWeight: 700, color: "var(--gold-primary)", fontSize: 12 }}>30% &le; Probability &le; 60%</span>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>
-                Encompasses 1,724 customers with elevated attrition signals (e.g. Month-to-month contracts, lack of Tech Support). Addressed via automated loyalty campaigns.
-              </div>
-            </div>
+            <button type="submit" className="btn-primary" disabled={pwdSaving}>
+              <Lock size={15} /> {pwdSaving ? "Updating..." : "Update Password"}
+            </button>
+          </form>
+        </div>
+      </div>
 
-            <div style={{ background: "rgba(16, 185, 129, 0.1)", border: "1px solid rgba(16, 185, 129, 0.3)", borderRadius: 8, padding: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontWeight: 700, color: "var(--risk-low)", fontSize: 13 }}>Low Risk Tier</span>
-                <span style={{ fontWeight: 700, color: "var(--risk-low)", fontSize: 12 }}>Probability &lt; 30%</span>
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>
-                Encompasses 4,368 loyal accounts typically locked in multi-year agreements or bundled with 3+ services. Maintained via regular engagement.
-              </div>
+      <div className="charts-grid-2">
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <div className="card-title"><Database size={17} color="var(--royal)" /> Active Workspace Dataset</div>
+              <div className="card-subtitle">Persist your active dataset across Overview, Analytics, Directory, and Reports</div>
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Selected Dataset</label>
+            <select
+              className="form-select"
+              value={activeDatasetId ?? ""}
+              onChange={(e) => selectActiveDataset(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">No dataset selected (Welcome Home)</option>
+              {datasets.map((ds) => (
+                <option key={ds.id} value={ds.id}>
+                  {ds.name} ({ds.row_count.toLocaleString()} rows)
+                </option>
+              ))}
+            </select>
+          </div>
+          <p style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+            Selecting &quot;No dataset selected (Home)&quot; restores the Retainly Welcome Dashboard.
+          </p>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <div className="card-title"><Cpu size={17} color="var(--royal)" /> Retainly Platform &amp; ML Engine</div>
+              <div className="card-subtitle">Turn Customer Data Into Intelligence.</div>
+            </div>
+            <span className="badge badge-gold">Retainly 2.0</span>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, fontSize: 12.5 }}>
+            <div style={{ background: "var(--bg-page)", padding: 10, borderRadius: 6 }}>
+              <span style={{ color: "var(--text-muted)" }}>Algorithm:</span>{" "}
+              <strong style={{ color: "var(--navy)" }}>{modelInfo?.model_name || "Gradient Boosting"}</strong>
+            </div>
+            <div style={{ background: "var(--bg-page)", padding: 10, borderRadius: 6 }}>
+              <span style={{ color: "var(--text-muted)" }}>Required Schema:</span>{" "}
+              <strong style={{ color: "var(--navy)" }}>{modelInfo?.n_features || 26} features (19 raw)</strong>
+            </div>
+            <div style={{ background: "var(--bg-page)", padding: 10, borderRadius: 6, gridColumn: "1 / -1" }}>
+              <span style={{ color: "var(--text-muted)" }}>Active Dataset Evaluation:</span>{" "}
+              <strong style={{ color: "var(--navy)" }}>
+                {!activeDataset
+                  ? "No dataset selected"
+                  : activeEval?.available
+                  ? `${activeDataset.name} — Accuracy ${(Number(activeEval.metrics.accuracy) * 100).toFixed(2)}%, F1 ${Number(activeEval.metrics.f1_score).toFixed(4)} (${activeEval.evaluation_sample_count} samples)`
+                  : `${activeDataset.name} — ${activeEval?.reason || "Evaluation unavailable"}`}
+              </strong>
             </div>
           </div>
         </div>
