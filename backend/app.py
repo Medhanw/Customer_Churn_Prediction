@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.config import CORS_ORIGINS, DATABASE_URL, ENVIRONMENT
 from backend.database import init_db
-from backend.routes import analytics, auth, datasets, predictions, reports, users
+from backend.routes import analytics, assistant, auth, datasets, predictions, reports, users
 from backend.services.model_service import model_service
 
 logging.basicConfig(
@@ -44,6 +44,7 @@ app.include_router(datasets.router)
 app.include_router(analytics.router)
 app.include_router(predictions.router)
 app.include_router(reports.router)
+app.include_router(assistant.router)
 
 @app.get("/")
 def home():

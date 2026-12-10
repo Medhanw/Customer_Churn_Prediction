@@ -8,6 +8,7 @@ import {
   Lightbulb,
   FileSpreadsheet,
   Settings,
+  Sparkles,
   LogOut,
   X,
 } from "lucide-react";
@@ -20,6 +21,7 @@ const navigationItems = [
   { to: "/app/directory", label: "Customer Directory", icon: Users },
   { to: "/app/predict", label: "Predict Churn", icon: BrainCircuit },
   { to: "/app/dataset-studio", label: "Dataset Studio", icon: Database },
+  { to: "/app/assistant", label: "Retainly AI", icon: Sparkles },
   { to: "/app/retention", label: "Retention Insights", icon: Lightbulb },
   { to: "/app/reports", label: "Reports", icon: FileSpreadsheet },
   { to: "/app/settings", label: "Settings", icon: Settings },

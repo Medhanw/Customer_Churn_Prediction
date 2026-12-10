@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Lightbulb, ShieldAlert, AlertTriangle, Info, CheckCircle2 } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Lightbulb, ShieldAlert, AlertTriangle, Info, CheckCircle2, Sparkles } from "lucide-react";
 import { getRetentionInsights } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import NoDatasetState from "../components/NoDatasetState";
@@ -64,9 +65,14 @@ export default function Retention() {
               Empirical segment findings calculated dynamically from the active dataset. Observed patterns indicate historical statistical associations, not guaranteed future outcomes.
             </p>
           </div>
-          <span className="badge badge-gold" style={{ fontSize: 12.5 }}>
-            {payload.insights?.length || 0} Findings
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span className="badge badge-gold" style={{ fontSize: 12.5 }}>
+              {payload.insights?.length || 0} Findings
+            </span>
+            <Link to="/app/assistant" className="btn-primary" style={{ padding: "6px 12px", fontSize: 12 }}>
+              <Sparkles size={13} /> Discuss in Retainly AI
+            </Link>
+          </div>
         </div>
       </div>
 

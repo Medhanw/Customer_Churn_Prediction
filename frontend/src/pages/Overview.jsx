@@ -366,6 +366,9 @@ export default function Overview() {
             <button type="button" className="btn-secondary" style={{ padding: "7px 12px", fontSize: 12 }} onClick={() => selectActiveDataset(null)}>
               <Home size={13} /> Welcome Home
             </button>
+            <Link to="/app/assistant" className="btn-gold" style={{ padding: "7px 14px", fontSize: 12 }}>
+              <Sparkles size={13} /> Ask Retainly AI
+            </Link>
             <Link to="/app/dataset-studio" className="btn-primary" style={{ padding: "7px 14px", fontSize: 12 }}>
               Open Dataset Studio
             </Link>

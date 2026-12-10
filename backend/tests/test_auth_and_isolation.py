@@ -115,10 +115,13 @@ def test_register_login_logout_and_protected_access(db_session):
     out_res = logout(response=out_resp)
     assert "Signed out" in out_res["message"]
 
-def test_password_recovery_and_token_reuse(db_session):
+def test_password_recovery_requires_configured_email_and_resets_via_service(db_session):
+    from backend import config
+    from backend.services.auth_service import create_password_reset_token
+
     uid = uuid.uuid4().hex[:8]
     email = f"recover_{uid}@example.com"
-    register(
+    reg = register(
         UserRegisterRequest(
             full_name="Recover User",
             email=email,
@@ -129,35 +132,65 @@ def test_password_recovery_and_token_reuse(db_session):
         response=Response(),
         db=db_session,
     )
+    user = reg["user"]
+    old_jwt = reg["access_token"]
 
-    fp = forgot_password(ForgotPasswordRequest(email=email), db=db_session)
-    assert fp["email_sent"] is False
-    dev_token = fp["dev_reset_token"]
-    assert dev_token
+    # Without SMTP/Resend configured, endpoint refuses to fake delivery (503)
+    prev_host, prev_from = config.SMTP_HOST, config.EMAIL_FROM_ADDRESS
+    prev_resend = config.RESEND_API_KEY
+    config.SMTP_HOST = ""
+    config.EMAIL_FROM_ADDRESS = ""
+    config.RESEND_API_KEY = ""
+    try:
+        with pytest.raises(HTTPException) as uncfg_exc:
+            forgot_password(ForgotPasswordRequest(email=email), db=db_session)
+        assert uncfg_exc.value.status_code == 503
+    finally:
+        config.SMTP_HOST = prev_host
+        config.EMAIL_FROM_ADDRESS = prev_from
+        config.RESEND_API_KEY = prev_resend
+
+    raw_token = create_password_reset_token(db_session, user)
 
     # Reset password succeeds
     reset_password(
         ResetPasswordRequest(
-            token=dev_token,
+            token=raw_token,
             new_password="UpdatedPass456",
             confirm_password="UpdatedPass456",
         ),
+        response=Response(),
         db=db_session,
     )
+
+    # Pre-reset JWT session is invalidated due to token_version bump
+    req_old = _make_request(headers={"Authorization": f"Bearer {old_jwt}"})
+    with pytest.raises(HTTPException) as revoked_exc:
+        get_current_user(req_old, db=db_session)
+    assert revoked_exc.value.status_code == 401
 
     # Reusing the same token must fail
     with pytest.raises(HTTPException) as reuse_exc:
         reset_password(
             ResetPasswordRequest(
-                token=dev_token,
+                token=raw_token,
                 new_password="AnotherPass789",
                 confirm_password="AnotherPass789",
             ),
+            response=Response(),
             db=db_session,
         )
     assert reuse_exc.value.status_code == 400
 
-    # Login with new password works
+    # Old password fails, new password succeeds
+    with pytest.raises(HTTPException) as old_pw_exc:
+        login(
+            UserLoginRequest(email=email, password="Initial123"),
+            response=Response(),
+            db=db_session,
+        )
+    assert old_pw_exc.value.status_code == 401
+
     logged = login(
         UserLoginRequest(email=email, password="UpdatedPass456"),
         response=Response(),

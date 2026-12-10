@@ -8,6 +8,7 @@ const routeMeta = {
   "/app/directory": { title: "Customer Directory", crumb: "Customer Directory" },
   "/app/predict": { title: "Predict Churn", crumb: "Predict Churn" },
   "/app/dataset-studio": { title: "Dataset Studio", crumb: "Dataset Studio" },
+  "/app/assistant": { title: "Retainly AI Assistant", crumb: "Retainly AI" },
   "/app/retention": { title: "Retention Insights", crumb: "Retention Insights" },
   "/app/reports": { title: "Reports", crumb: "Reports" },
   "/app/settings": { title: "Settings", crumb: "Settings" },

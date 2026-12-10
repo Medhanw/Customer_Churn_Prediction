@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Sparkles } from "lucide-react";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import Sidebar from "./components/Sidebar";
 import Topbar from "./components/Topbar";
@@ -15,6 +16,7 @@ import Analytics from "./pages/Analytics";
 import Directory from "./pages/Directory";
 import Predict from "./pages/Predict";
 import DatasetStudio from "./pages/DatasetStudio";
+import AiAssistant from "./pages/AiAssistant";
 import Retention from "./pages/Retention";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
@@ -42,6 +44,8 @@ function ProtectedRoute({ children }) {
 
 function WorkspaceLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const location = useLocation();
+  const isAssistantPage = location.pathname === "/app/assistant";
 
   return (
     <div className="workspace-shell">
@@ -55,12 +59,19 @@ function WorkspaceLayout() {
             <Route path="directory" element={<Directory />} />
             <Route path="predict" element={<Predict />} />
             <Route path="dataset-studio" element={<DatasetStudio />} />
+            <Route path="assistant" element={<AiAssistant />} />
             <Route path="retention" element={<Retention />} />
             <Route path="reports" element={<Reports />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<Navigate to="overview" replace />} />
           </Routes>
         </main>
+        {!isAssistantPage && (
+          <Link to="/app/assistant" className="ai-floating-cta" title="Ask Retainly AI about your dataset">
+            <Sparkles size={16} />
+            <span>Ask Retainly AI</span>
+          </Link>
+        )}
         <footer style={{ borderTop: "1px solid var(--border-light)", background: "var(--bg-surface)", padding: "14px 28px", fontSize: 12, color: "var(--text-muted)", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <span><strong>Retainly</strong> — Customer Data Intelligence Platform</span>
           <span>Turn Customer Data Into Intelligence.</span>

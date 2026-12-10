@@ -54,6 +54,8 @@ export const loginUser = (payload) => api.post("/auth/login", payload);
 export const logoutUser = () => api.post("/auth/logout");
 export const getCurrentUser = () => api.get("/auth/me");
 export const forgotPassword = (payload) => api.post("/auth/forgot-password", payload);
+export const validateResetToken = (token) =>
+  api.get("/auth/reset-password/validate", { params: { token } });
 export const resetPassword = (payload) => api.post("/auth/reset-password", payload);
 
 // User Profile & Preferences
@@ -116,5 +118,81 @@ export const downloadAnalyticsCsvBlob = (params = {}) =>
   api.get("/reports/download/analytics", { params, responseType: "blob" });
 export const downloadPdfReportBlob = (params = {}) =>
   api.get("/reports/generate-pdf", { params, responseType: "blob" });
+
+// Retainly AI Data Intelligence Assistant
+export const getAssistantStatus = (datasetId = null) =>
+  api.get("/assistant/status", { params: datasetId ? { dataset_id: datasetId } : {} });
+export const listAssistantConversations = (datasetId = null) =>
+  api.get("/assistant/conversations", { params: datasetId ? { dataset_id: datasetId } : {} });
+export const createAssistantConversation = (payload) =>
+  api.post("/assistant/conversations", payload);
+export const getAssistantConversation = (conversationId) =>
+  api.get(`/assistant/conversations/${conversationId}`);
+export const renameAssistantConversation = (conversationId, payload) =>
+  api.patch(`/assistant/conversations/${conversationId}`, payload);
+export const deleteAssistantConversation = (conversationId) =>
+  api.delete(`/assistant/conversations/${conversationId}`);
+export const sendAssistantMessage = (payload) =>
+  api.post("/assistant/chat", payload, { timeout: 60000 });
+
+export async function streamAssistantMessage(payload, { onChunk, onDone } = {}) {
+  const token = getStoredToken();
+  const headers = { "Content-Type": "application/json" };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/assistant/chat/stream`, {
+    method: "POST",
+    headers,
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    let detail = "Unable to generate AI assistant response.";
+    try {
+      const errJson = await response.json();
+      detail = errJson?.detail || detail;
+    } catch {
+      // ignore non-JSON error
+    }
+    const err = new Error(detail);
+    err.status = response.status;
+    throw err;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finalPayload = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const jsonStr = line.slice(5).trim();
+      if (!jsonStr) continue;
+      try {
+        const evt = JSON.parse(jsonStr);
+        if (evt.type === "chunk" && evt.text && onChunk) {
+          onChunk(evt.text);
+        } else if (evt.type === "done") {
+          finalPayload = evt.payload;
+          if (onDone) onDone(evt.payload);
+        }
+      } catch {
+        // ignore partial line
+      }
+    }
+  }
+  return finalPayload;
+}
 
 export default api;

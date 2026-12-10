@@ -25,6 +25,7 @@ class User(Base):
     role = Column(String(80), default="Analytics Member")
     organization = Column(String(120), default="")
     active_dataset_id = Column(Integer, nullable=True)  # NULL = Telco Benchmark Reference
+    token_version = Column(Integer, default=0, nullable=False)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -32,15 +33,17 @@ class User(Base):
     datasets = relationship("Dataset", back_populates="owner", cascade="all, delete-orphan")
     reports = relationship("ReportRecord", back_populates="owner", cascade="all, delete-orphan")
     reset_tokens = relationship("PasswordResetToken", back_populates="user", cascade="all, delete-orphan")
+    conversations = relationship("Conversation", back_populates="owner", cascade="all, delete-orphan")
 
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     token_hash = Column(String(128), unique=True, index=True, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used = Column(Boolean, default=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
     user = relationship("User", back_populates="reset_tokens")
@@ -72,6 +75,7 @@ class Dataset(Base):
     owner = relationship("User", back_populates="datasets")
     analyses = relationship("DatasetAnalysis", back_populates="dataset", cascade="all, delete-orphan")
     reports = relationship("ReportRecord", back_populates="dataset", cascade="all, delete-orphan")
+    conversations = relationship("Conversation", back_populates="dataset", cascade="all, delete-orphan")
 
 class DatasetAnalysis(Base):
     __tablename__ = "dataset_analyses"
@@ -98,3 +102,40 @@ class ReportRecord(Base):
 
     owner = relationship("User", back_populates="reports")
     dataset = relationship("Dataset", back_populates="reports")
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    dataset_id = Column(Integer, ForeignKey("datasets.id", ondelete="CASCADE"), nullable=False, index=True)
+    dataset_name = Column(String(200), nullable=False)
+    title = Column(String(200), nullable=False, default="New Conversation")
+    summary_context = Column(Text, default="")
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    owner = relationship("User", back_populates="conversations")
+    dataset = relationship("Dataset", back_populates="conversations")
+    messages = relationship(
+        "ConversationMessage",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="ConversationMessage.created_at.asc(), ConversationMessage.id.asc()",
+    )
+
+
+class ConversationMessage(Base):
+    __tablename__ = "conversation_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True)
+    role = Column(String(20), nullable=False)  # "user" or "assistant"
+    content = Column(Text, nullable=False)
+    chart_json = Column(Text, default="[]")
+    tool_calls_json = Column(Text, default="[]")
+    limitations_json = Column(Text, default="[]")
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+    conversation = relationship("Conversation", back_populates="messages")

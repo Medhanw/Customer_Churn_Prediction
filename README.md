@@ -26,9 +26,13 @@
 ## 2. Main Features
 
 - **Public SaaS Landing Page**: Modern light-themed (`#FFFFFF`, `#EAF3FF`, `#123B68`, `#3478F6`, `#FFC928`) introduction and workflow overview.
-- **Complete Authentication & Multi-User Isolation**:
-  - Registration, login, remember-me sessions, logout, Argon2 password hashing, JWT tokens (HttpOnly cookie + Bearer support), and development-mode password recovery workflow.
-  - Backend ownership verification (`owner_id == current_user.id`) enforced across all datasets, evaluations, directory queries, and reports.
+- **Complete Authentication, Email Password Recovery & Multi-User Isolation**:
+  - Registration, login, remember-me sessions, logout, Argon2 password hashing, JWT tokens (`token_version` session invalidation + HttpOnly cookie & Bearer support).
+  - Production-ready email password recovery (`POST /auth/forgot-password`, `GET /auth/reset-password/validate`, `POST /auth/reset-password`) supporting **SMTP** and **Resend**, SHA-256 single-use expiring tokens, sliding-window rate limiting, anti-enumeration responses, and transactional session revocation.
+  - Backend ownership verification (`owner_id == current_user.id`) enforced across all datasets, evaluations, directory queries, AI conversations, and reports.
+- **Retainly AI Data Intelligence Assistant (`/app/assistant`)**:
+  - Dataset-aware conversational AI assistant connected via configurable **Google Gemini** or **OpenAI / OpenAI-compatible** tool-calling providers (`backend/services/llm_service.py`).
+  - Executes 15 whitelisted read-only Pandas & ML tools (`backend/services/assistant_tools.py`) directly on the user's selected dataset—producing verified churn rates, cohort comparisons, filtered customer counts, empirical insights, inline **Recharts** visualizations, and persistent per-dataset chat histories.
 - **Executive Welcome & Dataset Overview**:
   - Welcome hero, 5 platform overview cards, 5-step getting started workflow, and user-specific Recent Datasets list when no dataset is selected.
   - Dynamic KPIs, interactive Recharts visualizations, and dataset-specific Model Performance panel once a dataset is selected.
@@ -49,21 +53,26 @@
 flowchart TD
     Browser["React 19 + Vite SPA (Nginx / Vite Dev)"]
     API["FastAPI Modular Backend"]
-    Auth["Auth & Ownership Layer (Argon2 + JWT + Cookies)"]
+    Auth["Auth & Ownership Layer (Argon2 + JWT + Email Recovery)"]
     ML["Gradient Boosting ML Pipeline (scikit-learn 1.6.1)"]
     Studio["Dataset Studio, Profiling & Dynamic Evaluation"]
+    AI["Retainly AI Assistant (Gemini / OpenAI + Controlled Pandas Tools)"]
     Reports["ReportLab PDF (with Vector Charts) & CSV Engine"]
     DB[("PostgreSQL 16 / SQLite Local")]
     Storage[("Isolated User Storage Volumes (Uploads & Reports)")]
     Assets[("Preserved Model Artifacts (Models/)")]
 
-    Browser -->|HTTPS / JSON / Multipart| API
+    Browser -->|HTTPS / JSON / SSE| API
     API --> Auth
     Auth --> DB
     API --> ML
     API --> Studio
+    API --> AI
     API --> Reports
     ML --> Assets
+    AI --> Studio
+    AI --> ML
+    AI --> DB
     Studio --> Storage
     Studio --> DB
     Reports --> Storage
@@ -155,7 +164,22 @@ npm run build
 
 ---
 
-## 9. Known Limitations
+## 9. Email Recovery & AI Assistant Configuration
 
-- **Email Delivery**: SMTP email delivery is not configured for password resets; `/auth/forgot-password` provides a development-only token workflow when `ENVIRONMENT=development` and explicitly notes that no email was sent.
-- **Schema Scope of Pre-Trained Model**: The preserved `GradientBoostingClassifier` evaluates datasets matching the 19-feature Telco schema; arbitrary schemas receive full exploratory analytics, directory, and reporting without model evaluation.
+Copy [`.env.example`](.env.example) to `.env` and configure the following environment variables:
+
+### Email Delivery (SMTP or Resend)
+- **SMTP (`EMAIL_PROVIDER=smtp`)**: Set `EMAIL_FROM_ADDRESS`, `EMAIL_FROM_NAME`, `SMTP_HOST`, `SMTP_PORT` (`587` TLS / `465` SSL), `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_USE_TLS`, and `FRONTEND_BASE_URL` (e.g., `http://localhost:5173`).
+- **Resend (`EMAIL_PROVIDER=resend`)**: Set `RESEND_API_KEY` and a verified `EMAIL_FROM_ADDRESS`.
+
+### AI Data Intelligence Assistant (`GEMINI` or `OPENAI`)
+- **Google Gemini**: Set `LLM_PROVIDER=gemini` (or `auto`), `GEMINI_API_KEY`, and `GEMINI_MODEL` (default `gemini-2.5-flash`).
+- **OpenAI / Compatible**: Set `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, `OPENAI_MODEL` (default `gpt-4o-mini`), and `OPENAI_BASE_URL`.
+- When no LLM API key is configured, Retainly AI reports configuration status explicitly rather than fabricating answers.
+
+---
+
+## 10. Known Limitations
+
+- **External Credentials**: Live email sending and live LLM responses require valid `SMTP_*` / `RESEND_API_KEY` and `GEMINI_API_KEY` / `OPENAI_API_KEY` values in `.env`.
+- **Schema Scope of Pre-Trained Model**: The preserved `GradientBoostingClassifier` evaluates datasets matching the 19-feature Telco schema; arbitrary schemas receive full exploratory analytics, AI tool analysis, directory, and reporting without model evaluation.

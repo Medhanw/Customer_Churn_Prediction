@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
@@ -9,7 +9,13 @@ from backend.schemas import (
     UserProfileUpdateRequest,
     UserResponse,
 )
-from backend.services.auth_service import get_current_user, hash_password, verify_password
+from backend.services.auth_service import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    set_auth_cookie,
+    verify_password,
+)
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -66,6 +72,7 @@ def update_preferences(
 @router.put("/password")
 def change_password(
     payload: PasswordChangeRequest,
+    response: Response,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -75,5 +82,17 @@ def change_password(
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
 
     current_user.hashed_password = hash_password(payload.new_password)
+    current_user.token_version = int(current_user.token_version or 0) + 1
     db.commit()
-    return {"message": "Password updated successfully."}
+    db.refresh(current_user)
+    token, expire_minutes = create_access_token(
+        current_user.id,
+        current_user.email,
+        remember_me=False,
+        token_version=int(current_user.token_version or 0),
+    )
+    set_auth_cookie(response, token, expire_minutes)
+    return {
+        "message": "Password updated successfully.",
+        "access_token": token,
+    }

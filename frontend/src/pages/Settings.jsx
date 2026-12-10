@@ -12,6 +12,7 @@ import {
 import {
   changePassword,
   getModelInfo,
+  setStoredToken,
   updateUserProfile,
 } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -77,6 +78,9 @@ export default function Settings() {
         new_password: newPassword,
         confirm_password: confirmPassword,
       });
+      if (res.data?.access_token) {
+        setStoredToken(res.data.access_token, Boolean(localStorage.getItem("retainly_access_token")));
+      }
       setPwdMsg(res.data.message || "Password updated.");
       setCurrentPassword("");
       setNewPassword("");

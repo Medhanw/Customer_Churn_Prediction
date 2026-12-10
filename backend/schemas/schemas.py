@@ -188,3 +188,22 @@ class ReportRecordResponse(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+# ==========================================
+# AI ASSISTANT SCHEMAS
+# ==========================================
+
+class AssistantConversationCreate(BaseModel):
+    dataset_id: int
+    title: Optional[str] = Field(None, max_length=200)
+
+
+class AssistantConversationUpdate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+
+
+class AssistantChatRequest(BaseModel):
+    dataset_id: int
+    conversation_id: Optional[int] = None
+    message: str = Field(..., min_length=1, max_length=2000)

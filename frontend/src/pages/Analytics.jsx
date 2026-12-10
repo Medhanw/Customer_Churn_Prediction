@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { Info } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Info, Sparkles } from "lucide-react";
 import {
   ResponsiveContainer,
   BarChart,
@@ -84,11 +85,16 @@ export default function Analytics() {
 
   return (
     <div className="page-content">
-      <div className="alert alert-info" style={{ marginBottom: 20 }}>
-        <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-        <span>
-          Showing customer analytics for <strong>{dynamicData.dataset.name}</strong> ({dynamicData.kpis.total_customers.toLocaleString()} records). Observed segment differences reflect statistical correlations, not proven causation.
-        </span>
+      <div className="alert alert-info" style={{ marginBottom: 20, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+          <span>
+            Showing customer analytics for <strong>{dynamicData.dataset.name}</strong> ({dynamicData.kpis.total_customers.toLocaleString()} records). Observed segment differences reflect statistical correlations, not proven causation.
+          </span>
+        </div>
+        <Link to="/app/assistant" className="btn-primary" style={{ padding: "6px 12px", fontSize: 12 }}>
+          <Sparkles size={13} /> Ask Retainly AI
+        </Link>
       </div>
 
       {/* Categorical Segment Charts */}
