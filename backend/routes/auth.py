@@ -130,7 +130,9 @@ def forgot_password(
 
     if user and user.is_active:
         raw_token = create_password_reset_token(db, user)
-        reset_link = f"{config.FRONTEND_BASE_URL}/reset-password?token={raw_token}"
+        req_origin = (request.headers.get("origin") or "").rstrip("/") if request else ""
+        base_url = req_origin if req_origin in config.CORS_ORIGINS else config.FRONTEND_BASE_URL
+        reset_link = f"{base_url}/reset-password?token={raw_token}"
         delivery = email_service.send_password_reset_email(
             to_email=user.email,
             reset_link=reset_link,
