@@ -173,7 +173,7 @@ Copy [`.env.example`](.env.example) to `.env` and configure the following enviro
 - **Resend (`EMAIL_PROVIDER=resend`)**: Set `RESEND_API_KEY` and a verified `EMAIL_FROM_ADDRESS`.
 
 ### AI Data Intelligence Assistant (`GEMINI` or `OPENAI`)
-- **Google Gemini**: Set `LLM_PROVIDER=gemini` (or `auto`), `GEMINI_API_KEY`, and `GEMINI_MODEL` (default `gemini-2.5-flash`).
+- **Google Gemini**: Set `LLM_PROVIDER=gemini` (or `auto`), `GEMINI_API_KEY`, and `GEMINI_MODEL` (default `gemini-3.5-flash`).
 - **OpenAI / Compatible**: Set `LLM_PROVIDER=openai`, `OPENAI_API_KEY`, `OPENAI_MODEL` (default `gpt-4o-mini`), and `OPENAI_BASE_URL`.
 - When no LLM API key is configured, Retainly AI reports configuration status explicitly rather than fabricating answers.
 
