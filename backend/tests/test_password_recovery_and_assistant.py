@@ -559,6 +559,48 @@ def test_ai_assistant_tools_ground_truth_and_multi_schema(test_users):
             )
         assert llm_rl_exc.value.status_code == 429
 
+        # Verify Gemini 404 model auto-discovery + AI Studio AQ. routing
+        captured_urls = []
+
+        def _mock_gemini_discovery(request: httpx.Request) -> httpx.Response:
+            u = str(request.url)
+            captured_urls.append(u)
+            if u.endswith(f"/v1beta/models/{config.GEMINI_MODEL}:generateContent"):
+                return httpx.Response(404, json={"error": {"message": "Model not found"}})
+            if u.endswith("/v1beta/models"):
+                return httpx.Response(
+                    200,
+                    json={
+                        "models": [
+                            {"name": f"models/{config.GEMINI_MODEL}", "supportedGenerationMethods": ["generateContent"]},
+                            {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                        ]
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [{
+                        "content": {
+                            "role": "model",
+                            "parts": [{"text": "Observed dataset has 7043 rows."}],
+                        }
+                    }]
+                },
+            )
+
+        config.LLM_PROVIDER = "gemini"
+        config.GEMINI_API_KEY = "AQ.MockAIStudioKey"
+        llm_service._resolved_gemini_model.clear()
+        llm_service._transport = httpx.MockTransport(_mock_gemini_discovery)
+        v_res = chat_with_assistant(
+            AssistantChatRequest(dataset_id=ds1_id, conversation_id=conv_id, message="How many rows?"),
+            db=db,
+            current_user=user1,
+        )
+        assert "7043" in v_res["assistant_message"]["content"]
+        assert any("gemini-3.5-flash-lite:generateContent" in u for u in captured_urls)
+
         # Delete conversation
         delete_conversation(conv_id, db=db, current_user=user1)
         assert all(c["id"] != conv_id for c in list_conversations(dataset_id=ds1_id, db=db, current_user=user1))
