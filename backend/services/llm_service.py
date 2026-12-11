@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
@@ -27,13 +28,14 @@ class LLMService:
 
     def __init__(self, transport: Optional[httpx.BaseTransport] = None) -> None:
         self._transport = transport
+        self._resolved_gemini_model: Dict[str, str] = {}
 
     def active_provider_info(self) -> Dict[str, Any]:
         pref = (config.LLM_PROVIDER or "auto").strip().lower()
-        if pref == "gemini":
+        if pref in {"gemini", "vertex_express"}:
             if config.GEMINI_API_KEY:
-                return {"configured": True, "provider": "gemini", "model": config.GEMINI_MODEL}
-            return {"configured": False, "provider": "gemini", "model": config.GEMINI_MODEL}
+                return {"configured": True, "provider": pref, "model": config.GEMINI_MODEL}
+            return {"configured": False, "provider": pref, "model": config.GEMINI_MODEL}
         if pref in {"openai", "openai_compatible"}:
             if config.OPENAI_API_KEY:
                 return {"configured": True, "provider": pref, "model": config.OPENAI_MODEL}
@@ -74,7 +76,7 @@ class LLMService:
             )
 
         try:
-            if info["provider"] == "gemini":
+            if info["provider"] in {"gemini", "vertex_express"}:
                 return self._run_gemini(
                     model=info["model"],
                     system_prompt=system_prompt,
@@ -83,6 +85,7 @@ class LLMService:
                     tool_declarations=tool_declarations,
                     tool_executor=tool_executor,
                     max_tool_rounds=max_tool_rounds,
+                    force_vertex=(info["provider"] == "vertex_express"),
                 )
             return self._run_openai(
                 model=info["model"],
@@ -126,6 +129,62 @@ class LLMService:
             out["items"] = LLMService._to_gemini_schema(schema["items"])
         return out
 
+    def _discover_gemini_model(
+        self,
+        client: httpx.Client,
+        api_key: str,
+        failed_model: str,
+        err_hint: str = "",
+    ) -> Optional[str]:
+        """Resolve an active generateContent Gemini model, skipping one that just returned 404."""
+        for m in re.finditer(r"models/([a-zA-Z0-9._\-]+)", err_hint or ""):
+            suggested = m.group(1)
+            if suggested and suggested != failed_model:
+                return suggested
+
+        for version in ("v1beta", "v1"):
+            try:
+                resp = client.get(
+                    f"https://generativelanguage.googleapis.com/{version}/models",
+                    headers={"x-goog-api-key": api_key},
+                )
+                if resp.status_code != 200:
+                    continue
+                models = resp.json().get("models") or []
+                candidates: List[str] = []
+                for m in models:
+                    methods = m.get("supportedGenerationMethods") or []
+                    name = str(m.get("name") or "")
+                    short = name.split("/", 1)[-1]
+                    if (
+                        "generateContent" in methods
+                        and "gemini" in short.lower()
+                        and short != failed_model
+                        and not any(bad in short.lower() for bad in ("-tts", "-image", "nano-banana", "omni"))
+                    ):
+                        candidates.append(short)
+                if not candidates:
+                    continue
+                for preferred_prefix in ("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3-flash"):
+                    for c in candidates:
+                        if c == preferred_prefix or c.startswith(preferred_prefix):
+                            return c
+                flash = [c for c in candidates if "flash" in c.lower() and "lite" not in c.lower()]
+                if flash:
+                    return flash[-1]
+                any_flash = [c for c in candidates if "flash" in c.lower()]
+                return any_flash[-1] if any_flash else candidates[-1]
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
+    def _extract_google_err(resp: httpx.Response) -> str:
+        try:
+            return str((resp.json().get("error") or {}).get("message") or "")[:500]
+        except Exception:
+            return ""
+
     def _run_gemini(
         self,
         model: str,
@@ -135,8 +194,18 @@ class LLMService:
         tool_declarations: List[Dict[str, Any]],
         tool_executor: Callable[[str, Dict[str, Any]], Dict[str, Any]],
         max_tool_rounds: int,
+        force_vertex: bool = False,
     ) -> Tuple[str, List[Dict[str, Any]]]:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        api_key = config.GEMINI_API_KEY
+        cache_key = f"{api_key[:10]}:{model}"
+        active_model = self._resolved_gemini_model.get(cache_key, model)
+        use_vertex = force_vertex
+
+        def _endpoint(target_model: str, vertex: bool) -> str:
+            if vertex:
+                return f"https://aiplatform.googleapis.com/v1/publishers/google/models/{target_model}:generateContent"
+            return f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent"
+
         contents: List[Dict[str, Any]] = []
         for msg in history_messages:
             role = "model" if msg["role"] == "assistant" else "user"
@@ -157,9 +226,16 @@ class LLMService:
         ] if tool_declarations else None
 
         executed_tools: List[Dict[str, Any]] = []
+        tried_discovery = False
+        tried_vertex_fallback = False
+        tried_models = {active_model}
+        fallback_queue = [
+            m for m in ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-flash-lite-latest")
+            if m != active_model
+        ]
 
         with self._build_client() as client:
-            for _ in range(max_tool_rounds + 1):
+            for _ in range(max_tool_rounds + 5):
                 body: Dict[str, Any] = {
                     "systemInstruction": {"parts": [{"text": system_prompt}]},
                     "contents": contents,
@@ -168,12 +244,13 @@ class LLMService:
                 if gemini_tools:
                     body["tools"] = gemini_tools
 
+                url = _endpoint(active_model, use_vertex)
                 try:
                     resp = client.post(
                         url,
                         headers={
                             "Content-Type": "application/json",
-                            "x-goog-api-key": config.GEMINI_API_KEY,
+                            "x-goog-api-key": api_key,
                         },
                         json=body,
                     )
@@ -183,13 +260,47 @@ class LLMService:
                     logger.error("Gemini HTTP error: %s", type(exc).__name__)
                     raise LLMProviderError("Unable to reach the configured AI provider.", 502)
 
+                if resp.status_code == 404 and not use_vertex and not tried_discovery:
+                    tried_discovery = True
+                    err_hint = self._extract_google_err(resp)
+                    discovered = self._discover_gemini_model(client, api_key, active_model, err_hint=err_hint)
+                    if discovered and discovered not in tried_models:
+                        logger.info("Auto-resolved Gemini model '%s' -> '%s'", active_model, discovered)
+                        active_model = discovered
+                        tried_models.add(discovered)
+                        self._resolved_gemini_model[cache_key] = discovered
+                        continue
+
+                if resp.status_code == 503 and not use_vertex and fallback_queue:
+                    next_model = None
+                    while fallback_queue:
+                        cand = fallback_queue.pop(0)
+                        if cand not in tried_models:
+                            next_model = cand
+                            break
+                    if next_model:
+                        logger.warning("Gemini model '%s' returned 503 high demand; failing over to '%s'", active_model, next_model)
+                        active_model = next_model
+                        tried_models.add(next_model)
+                        continue
+
+                if resp.status_code in {401, 403} and api_key.startswith("AQ.") and not use_vertex and not tried_vertex_fallback:
+                    tried_vertex_fallback = True
+                    use_vertex = True
+                    continue
+
                 if resp.status_code == 429:
                     raise LLMProviderError("AI provider rate limit exceeded. Please wait a moment and retry.", 429)
                 if resp.status_code in {401, 403}:
-                    raise LLMProviderError("AI provider authentication failed. Check GEMINI_API_KEY.", 502)
+                    detail = self._extract_google_err(resp)
+                    logger.error("Gemini auth error status=%s detail=%s", resp.status_code, detail)
+                    suffix = f": {detail}" if detail else ""
+                    raise LLMProviderError(f"AI provider authentication failed. Check GEMINI_API_KEY{suffix}.", 502)
                 if resp.status_code >= 400:
-                    logger.error("Gemini API error status=%s", resp.status_code)
-                    raise LLMProviderError(f"AI provider returned an error (HTTP {resp.status_code}).", 502)
+                    err_msg = self._extract_google_err(resp)
+                    logger.error("Gemini API error status=%s detail=%s", resp.status_code, err_msg)
+                    suffix = f": {err_msg}" if err_msg else ""
+                    raise LLMProviderError(f"AI provider returned an error (HTTP {resp.status_code}){suffix}.", 502)
 
                 data = resp.json()
                 candidates = data.get("candidates") or []
